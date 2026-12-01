@@ -1,5 +1,5 @@
 """Email sending for SupleMix (Brevo HTTPS API; Render's free plan blocks SMTP). Pure standard library."""
-import os, json, urllib.request
+import os, json, urllib.request, urllib.error
 from html import escape
 
 def otp_html(code: str, name: str) -> str:
@@ -27,4 +27,7 @@ def send_otp_email(to: str, name: str, code: str) -> None:
             "htmlContent": otp_html(code, name), "textContent": f"Your SupleMix verification code is {code}. It expires in 10 minutes."}
     req = urllib.request.Request("https://api.brevo.com/v3/smtp/email", data=json.dumps(body).encode(),
                                  headers={"api-key": key, "content-type": "application/json", "accept": "application/json"})
-    urllib.request.urlopen(req, timeout=10).read()
+    try:
+        urllib.request.urlopen(req, timeout=10).read()
+    except urllib.error.HTTPError as e:           # Brevo explains the refusal in the response body; show it in the logs
+        raise RuntimeError(f"HTTP {e.code} from Brevo: {e.read().decode(errors='replace')[:300]}")
