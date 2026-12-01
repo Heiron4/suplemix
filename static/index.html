@@ -25,7 +25,7 @@ label.f{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
 .link{background:none;border:0;color:var(--green);font:600 14px Inter;text-decoration:underline;cursor:pointer;padding:0}
 .err{color:var(--err);font-size:13px;font-weight:600;min-height:18px;margin:10px 0 0}
 /* login: cream hero over green panel */
-#login,#register{padding:0;background:var(--green);color:#fff}
+#login,#register,#verify{padding:0;background:var(--green);color:#fff}
 .hero{background:var(--cream);color:var(--ink);text-align:center;padding:36px 24px 70px;border-radius:0 0 50% 50%/0 0 36px 36px}
 .logo{font-size:38px;font-weight:800;letter-spacing:-.03em;margin:6px 0}.logo span{color:#6a8678}
 .hero b{display:block;font-size:20px;margin-top:10px}.hero small{display:block;color:var(--mute);font-weight:500;margin-top:6px}
@@ -69,12 +69,12 @@ body.shell #shell{display:grid;grid-template-columns:230px 1fr;min-height:100vh}
 @media(min-width:860px){
 body{display:block;background:var(--cream)}
 .phone{width:100%;max-width:none;min-height:100vh;margin:0;border-radius:0;box-shadow:none}
-#login.on,#register.on{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
-#login .hero,#register .hero{display:flex;flex-direction:column;justify-content:center;align-items:center;border-radius:0;padding:64px 48px}
-#login .logo,#register .logo{font-size:56px}
-#login .hero b,#register .hero b{font-size:28px;margin-top:18px}
-#login .hero small,#register .hero small{font-size:16px;max-width:380px}
-#login .panel,#register .panel{justify-content:center;width:100%;max-width:520px;margin:0 auto;padding:48px}
+#login.on,#register.on,#verify.on{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
+#login .hero,#register .hero,#verify .hero{display:flex;flex-direction:column;justify-content:center;align-items:center;border-radius:0;padding:64px 48px}
+#login .logo,#register .logo,#verify .logo{font-size:56px}
+#login .hero b,#register .hero b,#verify .hero b{font-size:28px;margin-top:18px}
+#login .hero small,#register .hero small,#verify .hero small{font-size:16px;max-width:380px}
+#login .panel,#register .panel,#verify .panel{justify-content:center;width:100%;max-width:520px;margin:0 auto;padding:48px}
 #o1,#o2,#o3,#o4{width:100%;max-width:580px;margin:0 auto;padding:56px 24px;justify-content:center}
 #o1 .btn,#o2 .btn,#o3 .btn,#o4 .btn{margin-top:28px}
 #o1 form{flex:none}
@@ -103,7 +103,7 @@ body.shell{background:linear-gradient(160deg,#f7eedc,#e9f2e2) fixed}
 .hero::before{width:220px;height:220px;background:#00c7a5;top:-60px;left:-50px}
 .hero::after{width:260px;height:260px;background:#9fd3a0;bottom:-90px;right:-60px;animation-delay:-4s}
 .mark{width:64px;height:64px;filter:drop-shadow(0 8px 12px rgba(5,87,72,.25));animation:float 6s ease-in-out infinite}
-#login,#register{background:linear-gradient(165deg,#066350,#032f27)}
+#login,#register,#verify{background:linear-gradient(165deg,#066350,#032f27)}
 .btn{box-shadow:0 8px 18px rgba(5,87,72,.28);transition:transform .2s var(--ease),box-shadow .2s,filter .2s}
 .btn:hover{transform:translateY(-2px);filter:brightness(1.07);box-shadow:0 12px 24px rgba(5,87,72,.34)}
 .btn:active{transform:scale(.97)}
@@ -168,6 +168,9 @@ html,body{overflow-x:clip}
  #view{padding:18px 16px calc(100px + env(safe-area-inset-bottom,0px))}
  #view h1{font-size:24px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card{padding:16px}.ring{width:84px;height:84px}}
 @media(max-width:499px){.phone{min-height:100dvh}.screen{padding:20px}.hero{padding-top:calc(28px + env(safe-area-inset-top,0px))}}
+.otp{display:flex;gap:8px;justify-content:center}
+.otp input{flex:1;min-width:0;max-width:56px;aspect-ratio:1/1.1;text-align:center;font:700 24px Inter;padding:0;border-radius:14px;color:var(--ink)}
+.link:disabled{opacity:.5;cursor:default;text-decoration:none}
 </style>
 </head>
 <body>
@@ -196,6 +199,19 @@ html,body{overflow-x:clip}
     <p class="err" id="rerr" role="alert"></p>
     <button class="btn">Create account</button>
     <p style="text-align:center;font-size:14px">Already have an account? <button type="button" class="link" onclick="show('login')">Log in</button></p>
+  </form>
+</section>
+
+<!-- VERIFY (email OTP) -->
+<section class="screen" id="verify">
+  <div class="hero"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 34c-9 0-15-6-15-16 10 0 15 5 15 16z" fill="#0b6b59"/><path d="M32 34c0-12 6-19 17-20 0 12-6 20-17 20z" fill="#00a98d"/><path d="M12 38h40c0 10-9 18-20 18S12 48 12 38z" fill="#0F3D33"/></svg><div class="logo">Suple<span>Mix</span></div><b>Verify your email</b><small>One last step to protect your account.</small></div>
+  <form class="panel" onsubmit="return go(event,doVerify)">
+    <p style="margin:8px 0 16px;text-align:center;line-height:1.5">Enter the 6-digit code we sent to<br><b id="vmail"></b></p>
+    <div class="otp" id="otp"></div>
+    <p class="err" id="verr" role="alert"></p>
+    <button class="btn" id="vbtn">Verify</button>
+    <p style="text-align:center;font-size:14px"><button type="button" class="link" id="rs" onclick="resend()">Resend code</button> · <button type="button" class="link" onclick="show('register')">Use a different email</button></p>
+    <small class="hint" style="text-align:center">The code expires in 10 minutes. Check your spam folder too.</small>
   </form>
 </section>
 
@@ -350,6 +366,19 @@ async function mixNow(id){const [ms,d]=await Promise.all([api('/mixes'),api('/de
 async function doMix(id){closeModal();try{await api('/device/dispense','POST',{mix_id:id});toast('Dispensed. Levels updated.')}catch(x){toast(x.message,1)}}
 const _dash=VIEWS.dash;VIEWS.dash=async function(el){await _dash(el);try{const [ms,dv]=await Promise.all([api('/mixes'),api('/device')]),now=today()+' '+nowHM(),n=ms.find(m=>m.mix_date+' '+m.mix_time>=now);
  el.insertAdjacentHTML('beforeend',`<div class="card" style="background:var(--green);color:#fff;border:0"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><b>Your next mix</b><span class="pill${dv.online?'':' bad'}">${dv.online?'Device connected':'Device offline'}</span></div>${n?`<h2 style="margin:10px 0 2px">${esc(n.mix_name)}</h2><p style="margin:0 0 14px;opacity:.85">${n.mix_date} at ${n.mix_time}${n.auto_dispense?' · auto-dispense on':''}</p><button class="btn" style="width:auto;padding:12px 24px;margin:0;background:var(--cream);color:var(--ink)" onclick="mixNow(${n.mix_id})">Mix now</button>`:'<p style="opacity:.85;margin:10px 0 14px">No upcoming mix. Create one to get started.</p><button class="btn" style="width:auto;padding:12px 24px;margin:0;background:var(--cream);color:var(--ink)" onclick="view(\'mix\')">Create a mix</button>'}</div>`)}catch{}};
+
+let VE='',CD;
+const boxes=()=>[...$('otp').children];
+function otpBoxes(){$('otp').innerHTML=[...Array(6)].map((_,i)=>`<input class="in" inputmode="numeric" autocomplete="${i?'off':'one-time-code'}" aria-label="Digit ${i+1}">`).join('');
+ const b=boxes();b.forEach((el,i)=>{el.oninput=()=>{const v=el.value.replace(/\D/g,'');if(v.length>1){[...v.slice(0,6)].forEach((c,j)=>b[j].value=c);b[Math.min(v.length,6)-1].focus()}else{el.value=v;if(v&&b[i+1])b[i+1].focus()}if(b.every(x=>x.value))$('vbtn').click()};
+  el.onkeydown=e=>{if(e.key==='Backspace'&&!el.value&&b[i-1])b[i-1].focus()}})}
+function cooldown(n){clearInterval(CD);const b=$('rs');b.disabled=true;b.textContent='Resend code in '+n+'s';CD=setInterval(()=>{n--;if(n<=0){clearInterval(CD);b.disabled=false;b.textContent='Resend code'}else b.textContent='Resend code in '+n+'s'},1000)}
+function showVerify(email){VE=email;$('vmail').textContent=email.replace(/(^.{1,2}).*(@.*$)/,'$1•••$2');$('verr').textContent='';show('verify');otpBoxes();boxes()[0].focus();cooldown(60)}
+async function doVerify(){const code=boxes().map(x=>x.value).join('');if(code.length<6)throw new Error('Enter all 6 digits.');
+ try{const d=await api('/auth/verify','POST',{email:VE,code});localStorage.tok=d.token;toast('Email verified. Welcome!');await enter()}catch(x){boxes().forEach(e=>e.value='');boxes()[0].focus();throw x}}
+async function resend(){try{await api('/auth/resend','POST',{email:VE});toast('A new code is on its way.');cooldown(60)}catch(x){toast(x.message,1)}}
+async function doRegister(){if(rp.value!==rp2.value)throw new Error('Passwords do not match.');await api('/auth/register','POST',{username:ru.value.trim(),email:re.value.trim(),password:rp.value});showVerify(re.value.trim().toLowerCase())}
+async function doLogin(){try{const d=await api('/auth/login','POST',{identifier:li.value.trim(),password:lp.value});localStorage.tok=d.token;await enter()}catch(x){if(x.message.startsWith('EMAIL_NOT_VERIFIED:'))return showVerify(x.message.split(':')[1]);throw x}}
 </script>
 </body>
 </html>
