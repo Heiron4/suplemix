@@ -75,3 +75,7 @@ ALTER TABLE tbl_user ADD COLUMN consent_health_at TIMESTAMP;
 -- Admin audit trail (created automatically when the app starts)
 CREATE TABLE audit_log_tbl (id SERIAL PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES tbl_user(user_id), action VARCHAR(40) NOT NULL, target_id INTEGER, created_at TIMESTAMP NOT NULL);
 CREATE INDEX ix_audit_log_tbl_admin_id ON audit_log_tbl (admin_id);
+
+-- Admin trusted browsers, 7 days (created automatically when the app starts)
+CREATE TABLE trusted_device_tbl (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES tbl_user(user_id), token_hash VARCHAR(64) NOT NULL UNIQUE, created_at TIMESTAMP NOT NULL, expires_at TIMESTAMP NOT NULL);
+CREATE INDEX ix_trusted_device_tbl_user_id ON trusted_device_tbl (user_id);

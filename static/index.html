@@ -201,13 +201,30 @@ label.btn:focus-within{outline:3px solid #00C7A5;outline-offset:2px}
 .fab{position:fixed;right:20px;bottom:92px;width:56px;height:56px;border-radius:50%;border:0;background:#055748;color:#fff;display:none;place-items:center;box-shadow:0 14px 28px -10px rgba(5,87,72,.7);cursor:pointer;z-index:6;transition:transform .15s}
 body.shell .fab{display:grid}.fab:hover{transform:scale(1.06)}.fab svg{width:26px;height:26px}
 @media(min-width:801px){.fab{bottom:28px}}
+/* Mobile polish: no sideways scroll, even gaps, aligned form fields */
+.grid>.card,.grid>.tgt{margin-bottom:0}
+form .grid{align-items:end}
+.grid>:last-child:nth-child(odd){grid-column:1/-1}
+.tbl th,.tbl td{white-space:nowrap;padding:8px 10px}
+@media(max-width:800px){
+ body.shell #shell{grid-template-columns:minmax(0,1fr)}
+ #view{min-width:0;padding:18px 16px 124px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .card{padding:16px;margin-bottom:12px}
+ body.shell #shell{width:100%;max-width:100vw;overflow-x:clip}
+ #view>*{max-width:100%;min-width:0}
+ .card{max-width:100%}
+ form .grid label.f{margin-top:0}
+ #view h1{margin-bottom:4px}
+ #view .sub{margin-bottom:14px}
+}
 </style>
 </head>
 <body>
 <main class="phone">
 
 <!-- LOGIN -->
-<section class="screen on" id="login">
+<section class="screen" id="login">
   <div class="hero"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 34c-9 0-15-6-15-16 10 0 15 5 15 16z" fill="#0b6b59"/><path d="M32 34c0-12 6-19 17-20 0 12-6 20-17 20z" fill="#00a98d"/><path d="M12 38h40c0 10-9 18-20 18S12 48 12 38z" fill="#0F3D33"/></svg><div class="logo">Suple<span>Mix</span></div><b>Nutrition, mixed your way.</b><small>Track your intake. Personalize your blend. Stay on schedule.</small></div>
   <form class="panel" onsubmit="return go(event,doLogin)">
     <label class="f" for="li">Username or email</label><input class="in" id="li" autocomplete="username" required>
@@ -340,7 +357,7 @@ const tiles=t=>[['Calories',t.calories,' kcal'],['Protein',t.protein,' g'],['Car
 async function finish(b){b.disabled=true;$('o3err').textContent='';try{const t=await api('/me/onboarding','PUT',P);$('tg').innerHTML=tiles(t);show('o4')}catch(x){$('o3err').textContent=x.message}b.disabled=false}
 async function enter(){try{const m=await api('/me');if(m.needs_consent)await askConsent();show(m.onboarded||m.role==='admin'?'home':'o1')}catch{logout()}}
 function logout(){const wasAdmin=typeof ME!=='undefined'&&ME&&ME.role==='admin';delete localStorage.tok;clearInterval(window.hb);clearInterval(window.chatTimer);if(wasAdmin){location.replace('/admin.html');return}show('login')}
-if(localStorage.tok)enter();
+if(localStorage.tok)enter();else show('login');
 let ME=null;const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pct=(a,b)=>b?Math.round(a/b*100):0;

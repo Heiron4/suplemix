@@ -10,7 +10,7 @@ from fastapi import FastAPI, Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from fastapi import Request, Header
+from fastapi import Request, Response, Header
 from mailer import send_otp_email
 from vision import analyze, VisionError
 from chat_ai import reply as ai_reply
@@ -403,6 +403,7 @@ def reset_password(d: ResetPw, s: Session = Depends(db)):
         o.attempts += 1; s.commit(); raise HTTPException(400, f"Wrong code. {max(5 - o.attempts, 0)} tries left.")
     u.password = bcrypt.hashpw(d.password.encode(), bcrypt.gensalt()).decode()
     u.email_verified = True                             # they proved they own the email
+    s.execute(delete(TrustedDevice).where(TrustedDevice.user_id == u.user_id))   # a password reset also cancels every trusted browser
     s.execute(delete(OTP).where(OTP.user_id == u.user_id)); s.commit()
     return {"ok": True}                                 # no token: they log in with the new password
 
@@ -440,6 +441,16 @@ class AuditLog(Base):                  # which admin looked at which customer's 
     action: Mapped[str] = mapped_column(String(40))
     target_id: Mapped[int | None] = mapped_column(default=None)
     created_at: Mapped[dt.datetime] = mapped_column(default=lambda: dt.datetime.now(dt.timezone.utc).replace(tzinfo=None))
+
+TRUST_DAYS, TRUST_COOKIE = 7, "sm_trust"
+
+class TrustedDevice(Base):             # a browser the admin chose to trust for 7 days (only a hash of its secret is stored)
+    __tablename__ = "trusted_device_tbl"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("tbl_user.user_id"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[dt.datetime] = mapped_column(default=lambda: dt.datetime.now(dt.timezone.utc).replace(tzinfo=None))
+    expires_at: Mapped[dt.datetime]
 
 def audit(s: Session, a: User, action: str, target: int | None = None):
     s.add(AuditLog(admin_id=a.user_id, action=action, target_id=target)); s.commit()
@@ -724,9 +735,10 @@ class AdminLogin(BaseModel):
     identifier: str = Field(min_length=1, max_length=200)
     password: str = Field(min_length=1, max_length=72)
     code: str | None = Field(default=None, pattern=r"^\d{6}$")      # empty on step 1, the emailed code on step 2
+    trust: bool = False                                                 # step 2: remember this browser for 7 days
 
 @app.post("/api/admin/login")
-def admin_login(d: AdminLogin, req: Request, s: Session = Depends(db)):
+def admin_login(d: AdminLogin, req: Request, res: Response, s: Session = Depends(db)):
     key = f"adm|{req.client.host if req.client else '?'}|{d.identifier.lower()[:100]}"
     n, until = FAILS.get(key, (0, 0))
     if until > time.time(): raise HTTPException(429, f"Too many attempts. Try again in {int(until - time.time()) // 60 + 1} min.")
@@ -735,14 +747,27 @@ def admin_login(d: AdminLogin, req: Request, s: Session = Depends(db)):
     if not (u and ok and u.role == "admin" and u.email_verified):      # customers get the same error, so nobody learns which accounts are admins
         FAILS[key] = (0, time.time() + 300) if n + 1 >= 5 else (n + 1, 0)
         raise HTTPException(401, "Wrong username or password.")
-    if not d.code:                                                      # step 1: password is right, email a 6-digit code
-        issue_otp(s, u)
+    if not d.code:                                                      # step 1: password is right
+        tok = req.cookies.get(TRUST_COOKIE)
+        row = tok and s.scalar(select(TrustedDevice).where(TrustedDevice.token_hash == hashlib.sha256(tok.encode()).hexdigest()))
+        if row and row.user_id == u.user_id and row.expires_at > utcnow():      # trusted browser: password alone is enough
+            FAILS.pop(key, None); audit(s, u, "admin_login_trusted")
+            return {"token": token_for(u), "user": public(u)}
+        issue_otp(s, u)                                                 # otherwise email a 6-digit code
         return {"code_sent": True}
     o = s.scalar(select(OTP).where(OTP.user_id == u.user_id).order_by(OTP.id.desc()))      # step 2: password AND code
     if not o or o.expires_at < utcnow() or o.attempts >= 5: raise HTTPException(400, "That code is invalid or expired. Sign in again.")
     if not hmac.compare_digest(o.code_hash, hashc(u.user_id, d.code)):
         o.attempts += 1; s.commit(); raise HTTPException(400, f"Wrong code. {max(5 - o.attempts, 0)} tries left.")
     FAILS.pop(key, None); s.execute(delete(OTP).where(OTP.user_id == u.user_id)); s.commit()
+    if d.trust:                                                         # remember this browser: random secret in an HttpOnly cookie, only its hash in the database
+        s.execute(delete(TrustedDevice).where(TrustedDevice.user_id == u.user_id, TrustedDevice.expires_at < utcnow()))
+        old = s.scalars(select(TrustedDevice).where(TrustedDevice.user_id == u.user_id).order_by(TrustedDevice.id.desc())).all()
+        for r in old[4:]: s.delete(r)                                   # keep at most 5 trusted browsers
+        tok = secrets.token_urlsafe(32)
+        s.add(TrustedDevice(user_id=u.user_id, token_hash=hashlib.sha256(tok.encode()).hexdigest(), expires_at=utcnow() + dt.timedelta(days=TRUST_DAYS))); s.commit()
+        res.set_cookie(TRUST_COOKIE, tok, max_age=TRUST_DAYS * 86400, httponly=True, samesite="strict",
+                       secure=req.headers.get("x-forwarded-proto") == "https" or req.url.scheme == "https", path="/api/admin/login")
     audit(s, u, "admin_login")
     return {"token": token_for(u), "user": public(u)}
 
