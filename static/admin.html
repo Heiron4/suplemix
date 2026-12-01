@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>SupleMix Staff Sign-in</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#F0E5D0;font-family:Inter,Arial,Helvetica,sans-serif;color:#0F3D33}
+.card{width:min(420px,92vw);background:#055748;color:#fff;border-radius:24px;padding:32px 28px}
+h1{margin:0 0 4px;font-size:26px}
+.sub{margin:0 0 20px;color:#d7efe6;font-size:14px;line-height:1.5}
+label{display:block;font-weight:700;font-size:14px;margin:14px 0 6px}
+input{width:100%;padding:13px 14px;border-radius:12px;border:0;background:#FFF9F3;font-size:16px;color:#0F3D33}
+button{width:100%;margin-top:22px;padding:14px;border:0;border-radius:999px;background:#F0E5D0;color:#055748;font-weight:800;font-size:17px;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+.err{margin-top:14px;color:#ffd0d0;font-size:14px;min-height:20px}
+.back{display:block;margin-top:18px;color:#9fd3c0;font-size:13px;text-align:center}
+</style>
+</head>
+<body>
+<main class="card">
+  <h1>Staff sign-in</h1>
+  <p class="sub" id="sub">Authorized SupleMix administrators only. Access is logged.</p>
+  <form id="f" autocomplete="off">
+    <div id="s1">
+      <label for="id">Username or email</label>
+      <input id="id" autocomplete="username" required maxlength="200">
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required maxlength="72">
+    </div>
+    <div id="s2" hidden>
+      <label for="cd">6-digit code from your email</label>
+      <input id="cd" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="one-time-code">
+    </div>
+    <button id="go">Continue</button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+  <a class="back" href="/">Back to the customer app</a>
+</main>
+<script>
+const $=i=>document.getElementById(i);
+let step=1;
+$('f').onsubmit=async e=>{
+  e.preventDefault(); $('err').textContent=''; $('go').disabled=true;
+  try{
+    const body={identifier:$('id').value.trim(),password:$('pw').value};
+    if(step===2) body.code=$('cd').value.trim();
+    const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(typeof d.detail==='string'?d.detail:'Check the details and try again.');
+    if(d.code_sent){ step=2; $('s1').hidden=true; $('s2').hidden=false; $('sub').textContent='We emailed a 6-digit code to the admin address. It expires in 10 minutes.'; $('go').textContent='Sign in'; $('cd').required=true; $('cd').focus(); }
+    else { localStorage.tok=d.token; location.href='/'; }
+  }catch(x){ $('err').textContent=x.message }
+  finally{ $('go').disabled=false }
+};
+</script>
+</body>
+</html>

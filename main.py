@@ -111,7 +111,7 @@ def compute_targets(u: User) -> dict:
 bearer = HTTPBearer(auto_error=False)
 
 def token_for(u: User) -> str:
-    exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=12)
+    exp = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=2 if u.role == "admin" else 12)   # admin sessions are short
     return jwt.encode({"sub": str(u.user_id), "role": u.role, "exp": exp}, SECRET, "HS256")
 
 def current_user(c: HTTPAuthorizationCredentials | None = Depends(bearer), s: Session = Depends(db)) -> User:
@@ -189,7 +189,7 @@ def login(d: Login, req: Request, s: Session = Depends(db)):
     if until > time.time(): raise HTTPException(429, f"Too many attempts. Try again in {int(until - time.time()) // 60 + 1} min.")
     u = s.scalar(select(User).where((User.username == d.identifier) | (User.email == d.identifier.lower())))
     ok = bcrypt.checkpw(d.password.encode()[:72], (u.password if u else DUMMY).encode())   # same work either way
-    if not (u and ok):
+    if not (u and ok) or u.role == "admin":          # admins must use /api/admin/login (admin.html); same error, so admin accounts are not revealed
         FAILS[key] = (0, time.time() + 300) if n + 1 >= 5 else (n + 1, 0)
         raise HTTPException(401, "Wrong username or password.")
     FAILS.pop(key, None)
@@ -222,7 +222,8 @@ def onboarding(d: Onboarding, u: User = Depends(current_user), s: Session = Depe
     return t
 
 @app.get("/api/admin/users")          # first admin endpoint, to be expanded in the admin module
-def list_users(_: User = Depends(require_admin), s: Session = Depends(db)):
+def list_users(a: User = Depends(require_admin), s: Session = Depends(db)):
+    audit(s, a, "list_customers")
     return [public(u) for u in s.scalars(select(User))]
 
 class LogIn(BaseModel):
@@ -257,9 +258,10 @@ def del_log(log_id: int, u: User = Depends(current_user), s: Session = Depends(d
     s.delete(r); s.commit(); return {"ok": True}
 
 @app.get("/api/admin/users/{uid}")    # admin monitors only: read-only view of a customer
-def admin_user(uid: int, _: User = Depends(require_admin), s: Session = Depends(db)):
+def admin_user(uid: int, a: User = Depends(require_admin), s: Session = Depends(db)):
     u = s.get(User, uid)
     if not u: raise HTTPException(404, "Customer not found.")
+    audit(s, a, "view_customer", uid)
     t = s.scalar(select(NutritionTarget).where(NutritionTarget.user_id == uid))
     return {**public(u), "gender": u.gender, "weight": u.weight, "height": u.height, "birth_date": u.birth_date,
             "workout_routine": u.workout_routine, "goal": u.goal,
@@ -349,7 +351,8 @@ class Resend(BaseModel):
 def verify(d: Verify, s: Session = Depends(db)):
     u = s.scalar(select(User).where(User.email == d.email.lower()))
     o = u and s.scalar(select(OTP).where(OTP.user_id == u.user_id).order_by(OTP.id.desc()))
-    if not o or o.expires_at < utcnow() or o.attempts >= 5: raise HTTPException(400, "That code is invalid or expired. Request a new one.")
+    if not o or o.expires_at < utcnow() or o.attempts >= 5 or (u.role == "admin" and u.email_verified):   # a verified admin can only sign in through /api/admin/login
+        raise HTTPException(400, "That code is invalid or expired. Request a new one.")
     if not hmac.compare_digest(o.code_hash, hashc(u.user_id, d.code)):
         o.attempts += 1; s.commit(); raise HTTPException(400, f"Wrong code. {max(5 - o.attempts, 0)} tries left.")
     u.email_verified = True; s.execute(delete(OTP).where(OTP.user_id == u.user_id)); s.commit()
@@ -429,6 +432,17 @@ class AdminPresence(Base):             # an admin counts as online while their b
     __tablename__ = "admin_presence_tbl"
     user_id: Mapped[int] = mapped_column(ForeignKey("tbl_user.user_id"), primary_key=True)
     last_seen: Mapped[dt.datetime]
+
+class AuditLog(Base):                  # which admin looked at which customer's data, and when
+    __tablename__ = "audit_log_tbl"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    admin_id: Mapped[int] = mapped_column(ForeignKey("tbl_user.user_id"), index=True)
+    action: Mapped[str] = mapped_column(String(40))
+    target_id: Mapped[int | None] = mapped_column(default=None)
+    created_at: Mapped[dt.datetime] = mapped_column(default=lambda: dt.datetime.now(dt.timezone.utc).replace(tzinfo=None))
+
+def audit(s: Session, a: User, action: str, target: int | None = None):
+    s.add(AuditLog(admin_id=a.user_id, action=action, target_id=target)); s.commit()
 
 Base.metadata.create_all(engine)
 def migrate3():                                       # consent records; existing users have none, so they are asked once at next login
@@ -696,6 +710,7 @@ def admin_chats(a: User = Depends(require_admin), s: Session = Depends(db)):
 def admin_thread(uid: int, a: User = Depends(require_admin), s: Session = Depends(db)):
     beat(s, a); cu = s.get(User, uid)
     if not cu: raise HTTPException(404, "Customer not found.")
+    audit(s, a, "view_chat", uid)
     return {"username": cu.username, "messages": chat_thread(s, uid), "device": device_note(s, uid)}
 
 @app.post("/api/admin/chats/{uid}")
@@ -703,6 +718,33 @@ def admin_reply(uid: int, d: ChatIn, a: User = Depends(require_admin), s: Sessio
     if not s.get(User, uid): raise HTTPException(404, "Customer not found.")
     beat(s, a); s.add(ChatMessage(customer_id=uid, sender="admin", body=d.body.strip())); s.commit()
     return {"messages": chat_thread(s, uid)}
+
+# ---------- Admin sign-in: separate from the customer login, password + emailed code ----------
+class AdminLogin(BaseModel):
+    identifier: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=1, max_length=72)
+    code: str | None = Field(default=None, pattern=r"^\d{6}$")      # empty on step 1, the emailed code on step 2
+
+@app.post("/api/admin/login")
+def admin_login(d: AdminLogin, req: Request, s: Session = Depends(db)):
+    key = f"adm|{req.client.host if req.client else '?'}|{d.identifier.lower()[:100]}"
+    n, until = FAILS.get(key, (0, 0))
+    if until > time.time(): raise HTTPException(429, f"Too many attempts. Try again in {int(until - time.time()) // 60 + 1} min.")
+    u = s.scalar(select(User).where((User.username == d.identifier) | (User.email == d.identifier.lower())))
+    ok = bcrypt.checkpw(d.password.encode()[:72], (u.password if u else DUMMY).encode())
+    if not (u and ok and u.role == "admin" and u.email_verified):      # customers get the same error, so nobody learns which accounts are admins
+        FAILS[key] = (0, time.time() + 300) if n + 1 >= 5 else (n + 1, 0)
+        raise HTTPException(401, "Wrong username or password.")
+    if not d.code:                                                      # step 1: password is right, email a 6-digit code
+        issue_otp(s, u)
+        return {"code_sent": True}
+    o = s.scalar(select(OTP).where(OTP.user_id == u.user_id).order_by(OTP.id.desc()))      # step 2: password AND code
+    if not o or o.expires_at < utcnow() or o.attempts >= 5: raise HTTPException(400, "That code is invalid or expired. Sign in again.")
+    if not hmac.compare_digest(o.code_hash, hashc(u.user_id, d.code)):
+        o.attempts += 1; s.commit(); raise HTTPException(400, f"Wrong code. {max(5 - o.attempts, 0)} tries left.")
+    FAILS.pop(key, None); s.execute(delete(OTP).where(OTP.user_id == u.user_id)); s.commit()
+    audit(s, u, "admin_login")
+    return {"token": token_for(u), "user": public(u)}
 
 # ---------- Privacy controls: consent, data export, delete chat, delete account (Data Privacy Act of 2012) ----------
 # These routes must stay above the StaticFiles mount below, which answers every path that is not matched earlier.

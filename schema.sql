@@ -71,3 +71,7 @@ CREATE TABLE admin_presence_tbl (user_id INTEGER PRIMARY KEY REFERENCES tbl_user
 ALTER TABLE tbl_user ADD COLUMN terms_version VARCHAR(20);
 ALTER TABLE tbl_user ADD COLUMN terms_accepted_at TIMESTAMP;
 ALTER TABLE tbl_user ADD COLUMN consent_health_at TIMESTAMP;
+
+-- Admin audit trail (created automatically when the app starts)
+CREATE TABLE audit_log_tbl (id SERIAL PRIMARY KEY, admin_id INTEGER NOT NULL REFERENCES tbl_user(user_id), action VARCHAR(40) NOT NULL, target_id INTEGER, created_at TIMESTAMP NOT NULL);
+CREATE INDEX ix_audit_log_tbl_admin_id ON audit_log_tbl (admin_id);
