@@ -66,3 +66,8 @@ CREATE TABLE nutrition_target_tbl (
 CREATE TABLE chat_message_tbl (id SERIAL PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES tbl_user(user_id), sender VARCHAR(10) NOT NULL, body VARCHAR(2000) NOT NULL, created_at TIMESTAMP NOT NULL);
 CREATE INDEX ix_chat_message_tbl_customer_id ON chat_message_tbl (customer_id);
 CREATE TABLE admin_presence_tbl (user_id INTEGER PRIMARY KEY REFERENCES tbl_user(user_id), last_seen TIMESTAMP NOT NULL);
+
+-- Consent records (added with the Terms / Privacy update; also added automatically when the app starts)
+ALTER TABLE tbl_user ADD COLUMN terms_version VARCHAR(20);
+ALTER TABLE tbl_user ADD COLUMN terms_accepted_at TIMESTAMP;
+ALTER TABLE tbl_user ADD COLUMN consent_health_at TIMESTAMP;

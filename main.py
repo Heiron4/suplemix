@@ -22,6 +22,7 @@ DB_URL = os.getenv("DATABASE_URL", "sqlite:///suplemix.db")
 if DB_URL.startswith(("postgres://", "postgresql://")):      # Render gives postgres://
     DB_URL = "postgresql+psycopg2://" + DB_URL.split("://", 1)[1]
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").lower()           # this email becomes admin when it registers
+TERMS_VERSION = "2026-12-01"                                 # bump this when terms.html / privacy.html change: everyone is asked to accept again
 engine = create_engine(DB_URL)
 SessionLocal = sessionmaker(engine)
 
@@ -41,6 +42,9 @@ class User(Base):                      # tbl_user
     birth_date: Mapped[dt.date | None] = mapped_column(Date)
     workout_routine: Mapped[str | None] = mapped_column(String(500))
     goal: Mapped[str | None] = mapped_column(String(100))
+    terms_version: Mapped[str | None] = mapped_column(String(20), default=None)      # Terms + Privacy version the user accepted
+    terms_accepted_at: Mapped[dt.datetime | None] = mapped_column(default=None)
+    consent_health_at: Mapped[dt.datetime | None] = mapped_column(default=None)      # explicit consent to process health data
 
 class NutritionTarget(Base):           # NutritionTarget_tbl (Fat added: the UI shows it)
     __tablename__ = "nutrition_target_tbl"
@@ -128,6 +132,8 @@ class Register(BaseModel):
     username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.]+$")
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=200)
     password: str = Field(min_length=8, max_length=72)
+    accept_terms: bool = False          # Terms and Conditions + User Agreement + Privacy Policy
+    consent_health: bool = False        # explicit consent to process health / body data (Data Privacy Act)
 
     @field_validator("password")
     @classmethod
@@ -152,11 +158,13 @@ app = FastAPI(title="SupleMix API")
 
 def public(u: User) -> dict:
     return {"user_id": u.user_id, "username": u.username, "email": u.email, "role": u.role,
-            "onboarded": u.birth_date is not None}
+            "onboarded": u.birth_date is not None, "needs_consent": u.terms_version != TERMS_VERSION}
 
 @app.post("/api/auth/register", status_code=201)
 def register(d: Register, req: Request, s: Session = Depends(db)):
     reg_limit((req.headers.get("x-forwarded-for", "").split(",")[0].strip() or (req.client.host if req.client else "?")))
+    if not (d.accept_terms and d.consent_health):
+        raise HTTPException(422, "Please accept the Terms and Privacy Policy and give your consent to continue.")
     email = d.email.lower()
     for old in s.scalars(select(User).where((User.username == d.username) | (User.email == email), User.email_verified == False)).all():  # noqa: E712
         s.execute(delete(OTP).where(OTP.user_id == old.user_id)); s.delete(old)       # abandoned, never-verified sign-ups
@@ -165,7 +173,8 @@ def register(d: Register, req: Request, s: Session = Depends(db)):
         raise HTTPException(409, "That username or email is already registered.")
     u = User(username=d.username, email=email, email_verified=False,
              password=bcrypt.hashpw(d.password.encode(), bcrypt.gensalt()).decode(),
-             role="admin" if email == ADMIN_EMAIL else "user")
+             role="admin" if email == ADMIN_EMAIL else "user",
+             terms_version=TERMS_VERSION, terms_accepted_at=utcnow(), consent_health_at=utcnow())
     s.add(u); s.commit(); s.refresh(u)
     issue_otp(s, u)
     return {"verify": True, "email": email}
@@ -195,6 +204,7 @@ def me(u: User = Depends(current_user), s: Session = Depends(db)):
     t = s.scalar(select(NutritionTarget).where(NutritionTarget.user_id == u.user_id))
     return {**public(u), "gender": u.gender, "weight": u.weight, "height": u.height,
             "birth_date": u.birth_date, "workout_routine": u.workout_routine, "goal": u.goal,
+            "terms_accepted_at": u.terms_accepted_at,
             "tdee": compute_targets(u)["tdee"] if u.birth_date and u.workout_routine in ACTIVITY and u.goal in GOALS else None,
             "targets": t and {"calories": t.calories, "protein": t.protein, "carbs": t.carbs, "fat": t.fat}}
 
@@ -318,13 +328,13 @@ def reg_limit(ip: str):
     if len(t) >= 10: raise HTTPException(429, "Too many sign-ups from this network. Try again later.")
     REG[ip] = t + [time.time()]
 
-def issue_otp(s: Session, u: User):
+def issue_otp(s: Session, u: User, reset: bool = False):
     last = s.scalar(select(OTP).where(OTP.user_id == u.user_id).order_by(OTP.id.desc()))
     if last and (utcnow() - last.created_at).total_seconds() < 60: raise HTTPException(429, "Please wait a minute before asking for another code.")
     s.execute(delete(OTP).where(OTP.user_id == u.user_id))
     code = f"{secrets.randbelow(10**6):06d}"
     s.add(OTP(user_id=u.user_id, code_hash=hashc(u.user_id, code), expires_at=utcnow() + dt.timedelta(minutes=10), created_at=utcnow())); s.commit()
-    try: send_otp_email(u.email, u.username, code)
+    try: send_otp_email(u.email, u.username, code, reset)
     except Exception as e:
         print("Email failed:", e); raise HTTPException(502, "We could not send the email. Please try again.")
 
@@ -350,6 +360,48 @@ def resend(d: Resend, s: Session = Depends(db)):
     u = s.scalar(select(User).where(User.email == d.email.lower()))
     if u and not u.email_verified: issue_otp(s, u)
     return {"ok": True}                                # same answer for unknown emails, so accounts cannot be guessed
+
+# ---------- Forgot password: emailed 6-digit code, then a new password ----------
+RESET: dict = {}
+
+class Forgot(BaseModel):
+    email: str = Field(max_length=200)
+
+class ResetPw(BaseModel):
+    email: str = Field(max_length=200)
+    code: str = Field(pattern=r"^\d{6}$")
+    password: str = Field(min_length=8, max_length=72)
+
+    @field_validator("password")
+    @classmethod
+    def strong(cls, v):
+        if not (re.search(r"[A-Za-z]", v) and re.search(r"\d", v)): raise ValueError("Password needs a letter and a number.")
+        if len(v.encode()) > 72: raise ValueError("Password is too long.")
+        return v
+
+@app.post("/api/auth/forgot")
+def forgot(d: Forgot, req: Request, s: Session = Depends(db)):
+    ip = req.headers.get("x-forwarded-for", "").split(",")[0].strip() or (req.client.host if req.client else "?")
+    t = [x for x in RESET.get(ip, []) if x > time.time() - 3600]
+    if len(t) >= 10: raise HTTPException(429, "Too many reset requests from this network. Try again later.")
+    RESET[ip] = t + [time.time()]
+    u = s.scalar(select(User).where(User.email == d.email.strip().lower()))
+    if u:
+        try: issue_otp(s, u, reset=True)
+        except HTTPException: pass                      # cool-down or mail failure: answer the same, so accounts cannot be guessed
+    return {"ok": True}
+
+@app.post("/api/auth/reset")
+def reset_password(d: ResetPw, s: Session = Depends(db)):
+    u = s.scalar(select(User).where(User.email == d.email.strip().lower()))
+    o = u and s.scalar(select(OTP).where(OTP.user_id == u.user_id).order_by(OTP.id.desc()))
+    if not o or o.expires_at < utcnow() or o.attempts >= 5: raise HTTPException(400, "That code is invalid or expired. Request a new one.")
+    if not hmac.compare_digest(o.code_hash, hashc(u.user_id, d.code)):
+        o.attempts += 1; s.commit(); raise HTTPException(400, f"Wrong code. {max(5 - o.attempts, 0)} tries left.")
+    u.password = bcrypt.hashpw(d.password.encode(), bcrypt.gensalt()).decode()
+    u.email_verified = True                             # they proved they own the email
+    s.execute(delete(OTP).where(OTP.user_id == u.user_id)); s.commit()
+    return {"ok": True}                                 # no token: they log in with the new password
 
 def addcol(table, col, ddl):
     if col in [c["name"] for c in inspect(engine).get_columns(table)]: return False
@@ -379,8 +431,13 @@ class AdminPresence(Base):             # an admin counts as online while their b
     last_seen: Mapped[dt.datetime]
 
 Base.metadata.create_all(engine)
+def migrate3():                                       # consent records; existing users have none, so they are asked once at next login
+    for col, ddl in (("terms_version", "VARCHAR(20)"), ("terms_accepted_at", "TIMESTAMP"), ("consent_health_at", "TIMESTAMP")):
+        addcol("tbl_user", col, ddl)
+
 migrate()
 migrate2()
+migrate3()
 CAP = {"powder": 100, "capsule": 60}                  # scoops / capsules per full container (the ESP32 has no level sensor)
 SCOOP_G, SCOOP_PROTEIN = 10, 8                        # firmware: 1 scoop = 10 g of powder, about 8 g protein
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
@@ -646,5 +703,58 @@ def admin_reply(uid: int, d: ChatIn, a: User = Depends(require_admin), s: Sessio
     if not s.get(User, uid): raise HTTPException(404, "Customer not found.")
     beat(s, a); s.add(ChatMessage(customer_id=uid, sender="admin", body=d.body.strip())); s.commit()
     return {"messages": chat_thread(s, uid)}
+
+# ---------- Privacy controls: consent, data export, delete chat, delete account (Data Privacy Act of 2012) ----------
+# These routes must stay above the StaticFiles mount below, which answers every path that is not matched earlier.
+class Consent(BaseModel):
+    accept_terms: bool
+    consent_health: bool
+
+@app.post("/api/me/consent")                           # existing users (or a new Terms version) accept again here
+def give_consent(d: Consent, u: User = Depends(current_user), s: Session = Depends(db)):
+    if not (d.accept_terms and d.consent_health):
+        raise HTTPException(422, "Please accept the Terms and Privacy Policy and give your consent to continue.")
+    u.terms_version, u.terms_accepted_at, u.consent_health_at = TERMS_VERSION, utcnow(), utcnow()
+    s.commit(); return public(u)
+
+@app.get("/api/me/export")                             # right to data portability / access: everything we hold about you
+def export_me(u: User = Depends(current_user), s: Session = Depends(db)):
+    def rows(M, col, skip=()):
+        return [{c.name: getattr(r, c.name) for c in M.__table__.columns if c.name not in skip}
+                for r in s.scalars(select(M).where(col == u.user_id))]
+    return {"exported_at": utcnow(), "terms_version": u.terms_version,
+            "account": {k: getattr(u, k) for k in ("user_id", "username", "email", "role", "gender", "weight", "height", "birth_date",
+                                                   "workout_routine", "goal", "terms_version", "terms_accepted_at", "consent_health_at")},
+            "nutrition_targets": rows(NutritionTarget, NutritionTarget.user_id, ("user_id",)),
+            "meal_logs": rows(NutritionLog, NutritionLog.user_id, ("user_id",)),
+            "mixes": rows(Mix, Mix.user_id, ("user_id",)),
+            "dispenser": rows(Device, Device.user_id, ("user_id", "device_key")),          # the device key is a secret, so it is left out
+            "dispense_history": rows(DispenseLog, DispenseLog.user_id, ("user_id",)),
+            "support_chat": rows(ChatMessage, ChatMessage.customer_id, ("customer_id",))}
+
+@app.delete("/api/chat")                               # the customer deletes their own support conversation
+def chat_clear(u: User = Depends(current_user), s: Session = Depends(db)):
+    s.execute(delete(ChatMessage).where(ChatMessage.customer_id == u.user_id)); s.commit()
+    return {"messages": []}
+
+class DeleteAccount(BaseModel):
+    password: str = Field(min_length=1, max_length=72)
+
+@app.post("/api/me/delete")                            # permanent: removes the account and everything linked to it
+def delete_account(d: DeleteAccount, u: User = Depends(current_user), s: Session = Depends(db)):
+    if u.role == "admin": raise HTTPException(403, "Admin accounts cannot be deleted from the app.")
+    key = f"del|{u.user_id}"; n, until = FAILS.get(key, (0, 0))
+    if until > time.time(): raise HTTPException(429, f"Too many attempts. Try again in {int(until - time.time()) // 60 + 1} min.")
+    if not bcrypt.checkpw(d.password.encode()[:72], u.password.encode()):          # re-check the password so a stolen session cannot erase the account
+        FAILS[key] = (0, time.time() + 300) if n + 1 >= 5 else (n + 1, 0)
+        raise HTTPException(403, "That password is not correct.")
+    FAILS.pop(key, None); uid = u.user_id
+    for M, col in ((ChatMessage, ChatMessage.customer_id), (AdminPresence, AdminPresence.user_id), (OTP, OTP.user_id),
+                   (DispenseLog, DispenseLog.user_id), (Device, Device.user_id), (Mix, Mix.user_id),
+                   (NutritionLog, NutritionLog.user_id), (NutritionTarget, NutritionTarget.user_id)):
+        s.execute(delete(M).where(col == uid))
+    s.execute(delete(User).where(User.user_id == uid)); s.commit()
+    CHAT.pop(uid, None); PHOTO.pop(uid, None)
+    return {"ok": True}
 
 app.mount("/", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static"), html=True))
