@@ -339,7 +339,7 @@ async function doRegister(){if(rp.value!==rp2.value)throw new Error('Passwords d
 const tiles=t=>[['Calories',t.calories,' kcal'],['Protein',t.protein,' g'],['Carbs',t.carbs,' g'],['Fat',t.fat,' g']].map(([n,v,u])=>`<div class="tgt"><span>${n}</span><b>${Number(v).toLocaleString()}${u}</b></div>`).join('');
 async function finish(b){b.disabled=true;$('o3err').textContent='';try{const t=await api('/me/onboarding','PUT',P);$('tg').innerHTML=tiles(t);show('o4')}catch(x){$('o3err').textContent=x.message}b.disabled=false}
 async function enter(){try{const m=await api('/me');if(m.needs_consent)await askConsent();show(m.onboarded||m.role==='admin'?'home':'o1')}catch{logout()}}
-function logout(){delete localStorage.tok;clearInterval(window.hb);clearInterval(window.chatTimer);show('login')}
+function logout(){const wasAdmin=typeof ME!=='undefined'&&ME&&ME.role==='admin';delete localStorage.tok;clearInterval(window.hb);clearInterval(window.chatTimer);if(wasAdmin){location.replace('/admin.html');return}show('login')}
 if(localStorage.tok)enter();
 let ME=null;const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
