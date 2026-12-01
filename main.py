@@ -4,14 +4,16 @@ Open: http://localhost:8000
 Database: SQLite by default; set DATABASE_URL=postgresql+psycopg2://user:pw@192.168.1.2:5432/suplemix for PostgreSQL.
 """
 import os, math, time, hmac, hashlib, secrets, datetime as dt
+from typing import Literal
 import re, bcrypt, jwt
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
-from fastapi import Request
+from fastapi import Request, Header
 from mailer import send_otp_email
-from sqlalchemy import create_engine, String, Float, Date, ForeignKey, select, delete, inspect, text
+from vision import analyze, VisionError
+from sqlalchemy import create_engine, String, Float, Date, ForeignKey, select, delete, update, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 
 SECRET = os.getenv("SECRET_KEY", "change-me-in-production")
@@ -69,7 +71,9 @@ class Mix(Base):                       # mix_tbl (scheduled supplement mixes)
     mix_time: Mapped[str] = mapped_column(String(5))
     whey_protein: Mapped[float] = mapped_column(Float, default=0.0)   # grams, max 60
     creatine: Mapped[float] = mapped_column(Float, default=0.0)       # grams, max 10
-    preworkout: Mapped[float] = mapped_column(Float, default=0.0)     # grams, max 10
+    preworkout: Mapped[float] = mapped_column(Float, default=0.0)     # legacy (grams), no longer used
+    powder_scoops: Mapped[int] = mapped_column(default=0)             # what the ESP32 dispenses: scoops (max 6)
+    capsules: Mapped[int] = mapped_column(default=0)                  # capsules (max 4)
     auto_dispense: Mapped[bool] = mapped_column(default=True)
 
 Base.metadata.create_all(engine)
@@ -275,7 +279,9 @@ class Device(Base):
     whey_level: Mapped[float] = mapped_column(Float, default=80.0)
     creatine_level: Mapped[float] = mapped_column(Float, default=65.0)
     preworkout_level: Mapped[float] = mapped_column(Float, default=70.0)
-    online: Mapped[bool] = mapped_column(default=True)
+    online: Mapped[bool] = mapped_column(default=True)                # simulator switch (used when no ESP32 is connected)
+    last_seen: Mapped[dt.datetime | None] = mapped_column(default=None)   # last time the ESP32 contacted the server
+    device_key: Mapped[str | None] = mapped_column(String(40), default=None)
 
 class DispenseLog(Base):
     __tablename__ = "dispense_log_tbl"
@@ -284,6 +290,8 @@ class DispenseLog(Base):
     mix_name: Mapped[str] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(10))
     message: Mapped[str] = mapped_column(String(200), default="")
+    powder: Mapped[int] = mapped_column(default=0)
+    capsules: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[dt.datetime] = mapped_column(default=lambda: dt.datetime.now(dt.timezone.utc).replace(tzinfo=None))
 
 # ---------- Email OTP ----------
@@ -342,15 +350,32 @@ def resend(d: Resend, s: Session = Depends(db)):
     if u and not u.email_verified: issue_otp(s, u)
     return {"ok": True}                                # same answer for unknown emails, so accounts cannot be guessed
 
+def addcol(table, col, ddl):
+    if col in [c["name"] for c in inspect(engine).get_columns(table)]: return False
+    with engine.begin() as c: c.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
+    return True
+
+def migrate2():                                       # units change: grams -> scoops and capsules
+    a = addcol("mix_tbl", "powder_scoops", "INTEGER NOT NULL DEFAULT 0"); b = addcol("mix_tbl", "capsules", "INTEGER NOT NULL DEFAULT 0")
+    if a or b:                                        # convert old mixes once: 10 g = 1 scoop
+        with engine.begin() as c:
+            c.execute(text("UPDATE mix_tbl SET powder_scoops = CASE WHEN whey_protein >= 60 THEN 6 ELSE CAST(ROUND(whey_protein / 10.0) AS INTEGER) END"))
+            c.execute(text("UPDATE mix_tbl SET capsules = CASE WHEN creatine > 0 OR preworkout > 0 THEN 1 ELSE 0 END"))
+    addcol("device_tbl", "last_seen", "TIMESTAMP"); addcol("device_tbl", "device_key", "VARCHAR(40)")
+    addcol("dispense_log_tbl", "powder", "INTEGER NOT NULL DEFAULT 0"); addcol("dispense_log_tbl", "capsules", "INTEGER NOT NULL DEFAULT 0")
+
 Base.metadata.create_all(engine)
 migrate()
-CAP = {"whey_level": 1000, "creatine_level": 300, "preworkout_level": 300}   # grams per container
+migrate2()
+CAP = {"powder": 100, "capsule": 60}                  # scoops / capsules per full container (the ESP32 has no level sensor)
+SCOOP_G, SCOOP_PROTEIN = 10, 8                        # firmware: 1 scoop = 10 g of powder, about 8 g protein
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
 mins = lambda t: int(t[:2]) * 60 + int(t[3:])
 
 def get_dev(s: Session, uid: int) -> Device:
     d = s.get(Device, uid)
     if not d: d = Device(user_id=uid); s.add(d); s.commit(); s.refresh(d)
+    if not d.device_key: d.device_key = secrets.token_urlsafe(18); s.commit()
     return d
 
 # ---------- Mixes (3.4.3: safety limits + 15-minute collision rule) ----------
@@ -358,12 +383,11 @@ class MixIn(BaseModel):
     mix_name: str = Field(min_length=1, max_length=200)
     mix_date: dt.date
     mix_time: str = Field(pattern=TIME)
-    whey_protein: float = Field(ge=0, le=60)
-    creatine: float = Field(ge=0, le=10)
-    preworkout: float = Field(ge=0, le=10)
+    powder_scoops: int = Field(ge=0, le=6)
+    capsules: int = Field(ge=0, le=4)
     auto_dispense: bool = True
 
-MIX_KEYS = ("mix_id", "mix_name", "mix_date", "mix_time", "whey_protein", "creatine", "preworkout", "auto_dispense")
+MIX_KEYS = ("mix_id", "mix_name", "mix_date", "mix_time", "powder_scoops", "capsules", "auto_dispense")
 
 @app.get("/api/mixes")
 def get_mixes(u: User = Depends(current_user), s: Session = Depends(db)):
@@ -372,7 +396,7 @@ def get_mixes(u: User = Depends(current_user), s: Session = Depends(db)):
 
 @app.post("/api/mixes", status_code=201)
 def add_mix(d: MixIn, u: User = Depends(current_user), s: Session = Depends(db)):
-    if d.whey_protein + d.creatine + d.preworkout <= 0: raise HTTPException(422, "Add at least one ingredient.")
+    if d.powder_scoops + d.capsules <= 0: raise HTTPException(422, "Add at least one ingredient.")
     if d.auto_dispense:
         same = s.scalars(select(Mix).where(Mix.user_id == u.user_id, Mix.mix_date == d.mix_date, Mix.auto_dispense == True)).all()  # noqa: E712
         if any(abs(mins(m.mix_time) - mins(d.mix_time)) < 15 for m in same):
@@ -386,15 +410,28 @@ def del_mix(mix_id: int, u: User = Depends(current_user), s: Session = Depends(d
     s.delete(m); s.commit(); return {"ok": True}
 
 # ---------- Device endpoints (3.4.4 ready checks) ----------
-LV = ("whey_level", "creatine_level", "preworkout_level", "online")
+esp_online = lambda d: bool(d.last_seen and (utcnow() - d.last_seen).total_seconds() < 30)
+
+def dev_out(d):                                       # whey_level / creatine_level columns now hold powder / capsule levels
+    live = esp_online(d)
+    return {"powder_level": d.whey_level, "capsule_level": d.creatine_level, "online": live or d.online, "live": live, "key": d.device_key}
+
+def consume(d, powder, caps):
+    d.whey_level = max(0.0, round(d.whey_level - powder / CAP["powder"] * 100, 1))
+    d.creatine_level = max(0.0, round(d.creatine_level - caps / CAP["capsule"] * 100, 1))
+
+def expire(s, uid=None):                              # a command nobody picked up in 2 minutes has failed
+    q = update(DispenseLog).where(DispenseLog.status.in_(("pending", "sent")), DispenseLog.created_at < utcnow() - dt.timedelta(minutes=2))
+    if uid: q = q.where(DispenseLog.user_id == uid)
+    s.execute(q.values(status="failed", message="The device did not respond.")); s.commit()
 
 @app.get("/api/device")
 def device(u: User = Depends(current_user), s: Session = Depends(db)):
-    d = get_dev(s, u.user_id); return {k: getattr(d, k) for k in LV}
+    return dev_out(get_dev(s, u.user_id))
 
 @app.post("/api/device/refill")
 def refill(u: User = Depends(current_user), s: Session = Depends(db)):
-    d = get_dev(s, u.user_id); d.whey_level = d.creatine_level = d.preworkout_level = 100.0; s.commit(); return {"ok": True}
+    d = get_dev(s, u.user_id); d.whey_level = d.creatine_level = 100.0; s.commit(); return {"ok": True}
 
 class Online(BaseModel): online: bool
 
@@ -408,17 +445,52 @@ class Dispense(BaseModel): mix_id: int
 def dispense(b: Dispense, u: User = Depends(current_user), s: Session = Depends(db)):
     m = s.get(Mix, b.mix_id)
     if not m or m.user_id != u.user_id: raise HTTPException(404, "Mix not found.")
-    d = get_dev(s, u.user_id)
-    need = {"whey_level": m.whey_protein, "creatine_level": m.creatine, "preworkout_level": m.preworkout}
-    fail = ("The device is offline." if not d.online else
-            "Stock is below 10% for an ingredient in this mix." if any(g > 0 and getattr(d, k) < 10 for k, g in need.items()) else
-            "Not enough powder left for this mix." if any(getattr(d, k) - g / CAP[k] * 100 < 0 for k, g in need.items()) else None)
-    s.add(DispenseLog(user_id=u.user_id, mix_name=m.mix_name, status="failed" if fail else "success", message=fail or ""))
-    if not fail:
-        for k, g in need.items(): setattr(d, k, round(getattr(d, k) - g / CAP[k] * 100, 1))
+    expire(s, u.user_id); d = get_dev(s, u.user_id); live = esp_online(d)
+    waiting = live and s.scalar(select(DispenseLog).where(DispenseLog.user_id == u.user_id, DispenseLog.status.in_(("pending", "sent"))))
+    fail = ("The device is offline." if not (live or d.online) else
+            "Another dispense is still waiting for the device." if waiting else
+            "Stock is below 10% for an ingredient in this mix." if (m.powder_scoops > 0 and d.whey_level < 10) or (m.capsules > 0 and d.creatine_level < 10) else
+            "Not enough powder or capsules left for this mix." if d.whey_level - m.powder_scoops / CAP["powder"] * 100 < 0 or d.creatine_level - m.capsules / CAP["capsule"] * 100 < 0 else None)
+    s.add(DispenseLog(user_id=u.user_id, mix_name=m.mix_name, powder=m.powder_scoops, capsules=m.capsules,
+                      status="failed" if fail else ("pending" if live else "success"), message=fail or ""))
+    if not fail and not live: consume(d, m.powder_scoops, m.capsules)      # simulator mode
     s.commit()
     if fail: raise HTTPException(409, fail)
-    return {"ok": True}
+    return {"ok": True, "queued": live}
+
+# ---------- ESP32 endpoints: the dispenser asks "any command for me?" and reports back (device key, no user login) ----------
+def esp_device(key: str, s: Session) -> Device:
+    d = s.scalar(select(Device).where(Device.device_key == key)) if key else None
+    if not d: raise HTTPException(401, "Unknown device key.")
+    return d
+
+@app.get("/api/esp/poll")
+def esp_poll(x_device_key: str = Header(default=""), s: Session = Depends(db)):
+    d = esp_device(x_device_key, s); d.last_seen = utcnow(); s.commit(); expire(s, d.user_id)
+    log = s.scalar(select(DispenseLog).where(DispenseLog.user_id == d.user_id, DispenseLog.status == "pending").order_by(DispenseLog.id))
+    if log: log.status = "sent"; s.commit()
+    return {"command": {"id": log.id, "powder": log.powder, "capsules": log.capsules} if log else None}
+
+class Report(BaseModel):
+    id: int = Field(default=0, ge=0)                  # 0 = the physical button was pressed on the device
+    status: Literal["success", "failed"]
+    message: str = Field(default="", max_length=200)
+    powder: int = Field(default=0, ge=0, le=6)
+    capsules: int = Field(default=0, ge=0, le=4)
+
+@app.post("/api/esp/report")
+def esp_report(b: Report, x_device_key: str = Header(default=""), s: Session = Depends(db)):
+    d = esp_device(x_device_key, s); d.last_seen = utcnow()
+    if b.id:
+        log = s.get(DispenseLog, b.id)
+        if not log or log.user_id != d.user_id: raise HTTPException(404, "Unknown command.")
+        if log.status in ("pending", "sent"):
+            log.status, log.message = b.status, b.message
+            if b.status == "success": consume(d, log.powder, log.capsules)
+    else:
+        s.add(DispenseLog(user_id=d.user_id, mix_name="Dispenser button", status=b.status, message=b.message, powder=b.powder, capsules=b.capsules))
+        if b.status == "success": consume(d, b.powder, b.capsules)
+    s.commit(); return {"ok": True}
 
 @app.get("/api/device/logs")
 def device_logs(u: User = Depends(current_user), s: Session = Depends(db)):
@@ -432,14 +504,14 @@ def suggestion(day: dt.date, u: User = Depends(current_user), s: Session = Depen
     if not t or not l["items"]: return {"needed": False}
     short = t.protein - l["totals"]["protein"]
     if short < 10: return {"needed": False}
-    whey = min(60, math.ceil(short / 0.8))          # whey is roughly 80% protein by weight
-    return {"needed": True, "whey": whey, "message": f"You are {round(short)} g short of your protein target. About {whey} g of whey would close the gap. This is only a suggestion; nothing is dispensed until you confirm."}
+    scoops = min(6, math.ceil(short / SCOOP_PROTEIN))          # one scoop (10 g) is about 8 g of protein
+    return {"needed": True, "scoops": scoops, "message": f"You are {round(short)} g short of your protein target. About {scoops} scoop{'s' if scoops > 1 else ''} of powder would close the gap. This is only a suggestion; nothing is dispensed until you confirm."}
 
 @app.get("/api/alerts")
 def alerts(day: dt.date, u: User = Depends(current_user), s: Session = Depends(db)):
     d, out = get_dev(s, u.user_id), []
     if not d.online: out.append("Your dispenser is offline. Only its physical buttons work.")
-    for name, k in (("Whey protein", "whey_level"), ("Creatine", "creatine_level"), ("Pre-workout", "preworkout_level")):
+    for name, k in (("Protein powder", "whey_level"), ("Capsules", "creatine_level")):
         if getattr(d, k) < 20: out.append(f"{name} is running low ({round(getattr(d, k))}%).")
     n = len(s.scalars(select(Mix).where(Mix.user_id == u.user_id, Mix.mix_date == day, Mix.auto_dispense == True)).all())  # noqa: E712
     if n: out.append(f"{n} automatic mix{'es' if n > 1 else ''} scheduled today.")
@@ -452,6 +524,22 @@ def report(end: dt.date, days: int = 7, u: User = Depends(current_user), s: Sess
         day = end - dt.timedelta(days=days - 1 - i); l = day_logs(s, u.user_id, day)
         out.append({"day": day.isoformat(), **l["totals"], "meals": len(l["items"])})
     return out
+
+# ---------- Food photo (Google Gemini via vision.py) ----------
+class FoodPhoto(BaseModel):
+    image: str = Field(min_length=100, max_length=14_000_000)       # base64, about 10 MB at most (3.4.2)
+    mime: str = Field(pattern=r"^image/(jpeg|png)$")
+
+PHOTO: dict = {}
+
+@app.post("/api/food/analyze")
+def food_analyze(d: FoodPhoto, u: User = Depends(current_user)):
+    t = [x for x in PHOTO.get(u.user_id, []) if x > time.time() - 3600]
+    if len(t) >= 20: raise HTTPException(429, "Photo limit reached for this hour. Use food search for now.")
+    PHOTO[u.user_id] = t + [time.time()]
+    try: items = analyze(d.image, d.mime)
+    except VisionError as e: raise HTTPException(e.status, str(e))
+    return {"items": items, "low_confidence": (not items) or any(i["confidence"] < 0.6 for i in items)}   # below 60%: ask for manual search (3.4.2)
 
 FOODS = [("White rice, cooked", "1 cup", 205, 4.3, 45, .4), ("Chicken breast, grilled", "100 g", 165, 31, 0, 3.6), ("Egg, boiled", "1 large", 78, 6.3, .6, 5.3),
          ("Banana", "1 medium", 105, 1.3, 27, .4), ("Oatmeal, cooked", "1 cup", 154, 6, 27, 2.6), ("Whole milk", "1 cup", 149, 8, 12, 8),
