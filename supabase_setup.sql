@@ -6,3 +6,7 @@ ALTER TABLE nutrition_log_tbl     ENABLE ROW LEVEL SECURITY;
 ALTER TABLE mix_tbl               ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_tbl            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE dispense_log_tbl      ENABLE ROW LEVEL SECURITY;
+-- Added with the support chat (also covers the OTP table, which was missing above):
+ALTER TABLE otp_tbl               ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chat_message_tbl      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_presence_tbl    ENABLE ROW LEVEL SECURITY;

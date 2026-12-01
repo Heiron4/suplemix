@@ -61,3 +61,8 @@ CREATE TABLE nutrition_target_tbl (
 	UNIQUE (user_id), 
 	FOREIGN KEY(user_id) REFERENCES tbl_user (user_id)
 );
+
+-- Support chat (created automatically when the app starts)
+CREATE TABLE chat_message_tbl (id SERIAL PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES tbl_user(user_id), sender VARCHAR(10) NOT NULL, body VARCHAR(2000) NOT NULL, created_at TIMESTAMP NOT NULL);
+CREATE INDEX ix_chat_message_tbl_customer_id ON chat_message_tbl (customer_id);
+CREATE TABLE admin_presence_tbl (user_id INTEGER PRIMARY KEY REFERENCES tbl_user(user_id), last_seen TIMESTAMP NOT NULL);

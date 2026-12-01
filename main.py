@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from fastapi import Request, Header
 from mailer import send_otp_email
 from vision import analyze, VisionError
+from chat_ai import reply as ai_reply
 from sqlalchemy import create_engine, String, Float, Date, ForeignKey, select, delete, update, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 
@@ -364,6 +365,19 @@ def migrate2():                                       # units change: grams -> s
     addcol("device_tbl", "last_seen", "TIMESTAMP"); addcol("device_tbl", "device_key", "VARCHAR(40)")
     addcol("dispense_log_tbl", "powder", "INTEGER NOT NULL DEFAULT 0"); addcol("dispense_log_tbl", "capsules", "INTEGER NOT NULL DEFAULT 0")
 
+class ChatMessage(Base):               # support chat: one thread per customer
+    __tablename__ = "chat_message_tbl"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("tbl_user.user_id"), index=True)
+    sender: Mapped[str] = mapped_column(String(10))                # customer / admin / ai
+    body: Mapped[str] = mapped_column(String(2000))
+    created_at: Mapped[dt.datetime] = mapped_column(default=lambda: dt.datetime.now(dt.timezone.utc).replace(tzinfo=None))
+
+class AdminPresence(Base):             # an admin counts as online while their browser keeps sending a heartbeat
+    __tablename__ = "admin_presence_tbl"
+    user_id: Mapped[int] = mapped_column(ForeignKey("tbl_user.user_id"), primary_key=True)
+    last_seen: Mapped[dt.datetime]
+
 Base.metadata.create_all(engine)
 migrate()
 migrate2()
@@ -551,5 +565,86 @@ FOODS = [("White rice, cooked", "1 cup", 205, 4.3, 45, .4), ("Chicken breast, gr
 def foods(q: str = "", _: User = Depends(current_user)):
     q = q.strip().lower()[:50]
     return [dict(zip(("name", "serving", "calories", "protein", "carbs", "fat"), f)) for f in FOODS if q and q in f[0].lower()][:8]
+
+# ---------- Support chat: customer <-> admin, AI answers when no admin is online ----------
+class ChatIn(BaseModel):
+    body: str = Field(min_length=1, max_length=1000)
+
+CHAT: dict = {}
+AI_BUSY: set = set()
+
+def admin_is_online(s: Session) -> bool:
+    ts = [t for t in s.scalars(select(AdminPresence.last_seen)) if t]
+    return bool(ts) and (utcnow() - max(ts)).total_seconds() < 60
+
+def beat(s: Session, a: User):
+    p = s.get(AdminPresence, a.user_id) or AdminPresence(user_id=a.user_id)
+    p.last_seen = utcnow(); s.add(p); s.commit()
+
+def chat_thread(s: Session, uid: int) -> list:
+    rows = s.scalars(select(ChatMessage).where(ChatMessage.customer_id == uid).order_by(ChatMessage.id.desc()).limit(100)).all()[::-1]
+    return [{"sender": r.sender, "body": r.body, "created_at": r.created_at.isoformat()} for r in rows]
+
+def device_note(s: Session, uid: int) -> str:
+    d = s.get(Device, uid)
+    if not d: return "No dispenser data yet."
+    o = dev_out(d)
+    bad = s.scalar(select(DispenseLog).where(DispenseLog.user_id == uid, DispenseLog.status == "failed").order_by(DispenseLog.id.desc()))
+    return (f"{'Online' if o['online'] else 'Offline'} ({'real ESP32 connected' if o['live'] else 'simulator'}). Powder {o['powder_level']:g}%, capsules {o['capsule_level']:g}%."
+            + (f" Last failed dispense: {bad.message or 'no message'} ({bad.mix_name})." if bad else ""))
+
+def ai_answer(s: Session, uid: int):
+    if uid in AI_BUSY: return                        # one AI reply at a time per customer
+    AI_BUSY.add(uid)
+    try:
+        rows = s.scalars(select(ChatMessage).where(ChatMessage.customer_id == uid).order_by(ChatMessage.id.desc()).limit(12)).all()[::-1]
+        text = ai_reply([(m.sender, m.body) for m in rows], device_note(s, uid))
+        s.add(ChatMessage(customer_id=uid, sender="ai", body=text[:1900])); s.commit()
+    finally: AI_BUSY.discard(uid)
+
+@app.get("/api/chat")
+def chat_get(u: User = Depends(current_user), s: Session = Depends(db)):
+    last = s.scalar(select(ChatMessage).where(ChatMessage.customer_id == u.user_id).order_by(ChatMessage.id.desc()))
+    if last and last.sender == "customer" and (utcnow() - last.created_at).total_seconds() > 180:
+        ai_answer(s, u.user_id)                      # an admin is online but has not replied in 3 minutes: the AI helps meanwhile
+    return {"admin_online": admin_is_online(s), "messages": chat_thread(s, u.user_id)}
+
+@app.post("/api/chat")
+def chat_send(d: ChatIn, u: User = Depends(current_user), s: Session = Depends(db)):
+    if u.role == "admin": raise HTTPException(403, "Admins reply from the Messages page.")
+    t = [x for x in CHAT.get(u.user_id, []) if x > time.time() - 600]
+    if len(t) >= 20: raise HTTPException(429, "You are sending messages too quickly. Please wait a few minutes.")
+    CHAT[u.user_id] = t + [time.time()]
+    s.add(ChatMessage(customer_id=u.user_id, sender="customer", body=d.body.strip())); s.commit()
+    online = admin_is_online(s)
+    if not online: ai_answer(s, u.user_id)
+    return {"admin_online": online, "messages": chat_thread(s, u.user_id)}
+
+@app.post("/api/admin/presence")
+def presence(a: User = Depends(require_admin), s: Session = Depends(db)):
+    beat(s, a); return {"ok": True}
+
+@app.get("/api/admin/chats")
+def admin_chats(a: User = Depends(require_admin), s: Session = Depends(db)):
+    beat(s, a); seen: dict = {}
+    for m in s.scalars(select(ChatMessage).order_by(ChatMessage.id.desc()).limit(600)):
+        c = seen.setdefault(m.customer_id, {"user_id": m.customer_id, "last": m.body[:80], "waiting": 0, "open": True})
+        if c["open"]:
+            if m.sender == "customer": c["waiting"] += 1      # customer messages since the last admin reply
+            elif m.sender == "admin": c["open"] = False
+    names = {x.user_id: x.username for x in s.scalars(select(User).where(User.user_id.in_(list(seen))))}
+    return [{"user_id": k, "username": names.get(k, "?"), "last": c["last"], "waiting": c["waiting"]} for k, c in seen.items()]
+
+@app.get("/api/admin/chats/{uid}")
+def admin_thread(uid: int, a: User = Depends(require_admin), s: Session = Depends(db)):
+    beat(s, a); cu = s.get(User, uid)
+    if not cu: raise HTTPException(404, "Customer not found.")
+    return {"username": cu.username, "messages": chat_thread(s, uid), "device": device_note(s, uid)}
+
+@app.post("/api/admin/chats/{uid}")
+def admin_reply(uid: int, d: ChatIn, a: User = Depends(require_admin), s: Session = Depends(db)):
+    if not s.get(User, uid): raise HTTPException(404, "Customer not found.")
+    beat(s, a); s.add(ChatMessage(customer_id=uid, sender="admin", body=d.body.strip())); s.commit()
+    return {"messages": chat_thread(s, uid)}
 
 app.mount("/", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static"), html=True))

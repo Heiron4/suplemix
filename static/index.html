@@ -171,6 +171,21 @@ html,body{overflow-x:clip}
 .otp{display:flex;gap:8px;justify-content:center}
 .otp input{flex:1;min-width:0;max-width:56px;aspect-ratio:1/1.1;text-align:center;font:700 24px Inter;padding:0;border-radius:14px;color:var(--ink)}
 .link:disabled{opacity:.5;cursor:default;text-decoration:none}
+
+/* chat, support button, barcode photo buttons */
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+label.btn:focus-within{outline:3px solid #00C7A5;outline-offset:2px}
+.chat{height:min(52vh,420px);overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:82%;padding:10px 14px;border-radius:16px;background:#fff;border:1px solid #e6dccb}
+.msg p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45}
+.msg small{color:#6E8179;font-weight:600;font-size:11px}
+.msg.me{align-self:flex-end;background:#055748;color:#fff;border-color:#055748}.msg.me small{color:#bfe3d6}.msg.them{align-self:flex-start}
+.cform{display:flex;gap:10px;padding:14px;border-top:1px solid #e6dccb}.cform .in{flex:1}
+.pill{background:#E0A800;color:#3a2d00;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;margin-left:8px}
+.thr{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #e6dccb;padding:12px 0;font:inherit;color:inherit;cursor:pointer}
+.fab{position:fixed;right:20px;bottom:92px;width:56px;height:56px;border-radius:50%;border:0;background:#055748;color:#fff;display:none;place-items:center;box-shadow:0 14px 28px -10px rgba(5,87,72,.7);cursor:pointer;z-index:6;transition:transform .15s}
+body.shell .fab{display:grid}.fab:hover{transform:scale(1.06)}.fab svg{width:26px;height:26px}
+@media(min-width:801px){.fab{bottom:28px}}
 </style>
 </head>
 <body>
@@ -284,16 +299,19 @@ async function doRegister(){if(rp.value!==rp2.value)throw new Error('Passwords d
 const tiles=t=>[['Calories',t.calories,' kcal'],['Protein',t.protein,' g'],['Carbs',t.carbs,' g'],['Fat',t.fat,' g']].map(([n,v,u])=>`<div class="tgt"><span>${n}</span><b>${Number(v).toLocaleString()}${u}</b></div>`).join('');
 async function finish(b){b.disabled=true;$('o3err').textContent='';try{const t=await api('/me/onboarding','PUT',P);$('tg').innerHTML=tiles(t);show('o4')}catch(x){$('o3err').textContent=x.message}b.disabled=false}
 async function enter(){try{const m=await api('/me');show(m.onboarded||m.role==='admin'?'home':'o1')}catch{logout()}}
-function logout(){delete localStorage.tok;show('login')}
+function logout(){delete localStorage.tok;clearInterval(window.hb);clearInterval(window.chatTimer);show('login')}
 if(localStorage.tok)enter();
 let ME=null;const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const pct=(a,b)=>b?Math.round(a/b*100):0;
 async function openShell(){ME=await api('/me');document.body.classList.add('shell');
- const items=ME.role==='admin'?[['admin','Customers']]:[['dash','Home'],['nut','Nutrition'],['rep','Reports'],['mix','Mixes'],['dev','Device'],['prof','Profile']];
+ const items=ME.role==='admin'?[['admin','Customers'],['inbox','Messages']]:[['dash','Home'],['nut','Nutrition'],['rep','Reports'],['mix','Mixes'],['dev','Device'],['prof','Profile']];
  $('nav').innerHTML='<div class="logo">Suple<span>Mix</span></div>'+items.map(([v,l])=>`<button data-v="${v}" onclick="view('${v}')">${IC[v]||''}<span>${l}</span></button>`).join('')+'<small class="py">Powered by Python · FastAPI</small><button class="out" onclick="logout()">'+IC.out+'<span>Log out</span></button>';
+ document.getElementById('fab')?.remove();clearInterval(window.hb);
+ if(ME.role==='admin'){const hb=()=>api('/admin/presence','POST').catch(()=>{});hb();window.hb=setInterval(hb,20000)}
+ else{const f=document.createElement('button');f.id='fab';f.className='fab';f.setAttribute('aria-label','Support chat');f.innerHTML=IC.chat;f.onclick=()=>view('chat');document.body.append(f)}
  view(items[0][0])}
-async function view(v){document.querySelectorAll('#nav [data-v]').forEach(b=>b.classList.toggle('cur',b.dataset.v===v));const el=$('view');el.innerHTML='<p class="sub">Loading…</p>';try{await VIEWS[v](el)}catch(x){el.innerHTML=`<p class="err">${esc(x.message)}</p>`}}
+async function view(v){clearInterval(window.chatTimer);document.querySelectorAll('#nav [data-v]').forEach(b=>b.classList.toggle('cur',b.dataset.v===v));const el=$('view');el.innerHTML='<p class="sub">Loading…</p>';try{await VIEWS[v](el)}catch(x){el.innerHTML=`<p class="err">${esc(x.message)}</p>`}}
 const stat=(l,v)=>`<div class="card"><small class="sub">${l}</small><h2>${esc(v)}</h2></div>`;
 const VIEWS={
 async dash(el){const d=await api('/logs?day='+today()),t=ME.targets||{};
@@ -339,7 +357,7 @@ VIEWS.rep=async function(el){const r=await api('/report?days=7&end='+today()),t=
  const max=Math.max(t.calories||0,...r.map(x=>x.calories),1),avg=k=>Math.round(r.reduce((a,x)=>a+x[k],0)/r.length);
  el.innerHTML=`<h1>Weekly report</h1><p class="sub">Last 7 days. Your daily target is ${t.calories} kcal; amber bars are days over it.</p><div class="card"><div style="display:flex;align-items:flex-end;gap:8px;height:150px;border-bottom:1px solid #d9cfba">${r.map(x=>`<div style="flex:1;height:${Math.max(2,Math.round(x.calories/max*140))}px;background:${x.calories>t.calories?'#E0A800':'var(--green)'};border-radius:6px 6px 0 0" title="${x.calories} kcal"></div>`).join('')}</div><div style="display:flex;gap:8px;margin-top:4px">${r.map(x=>`<small class="sub" style="flex:1;text-align:center">${x.day.slice(5)}</small>`).join('')}</div></div>
  <div class="card" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Date</th><th>Calories</th><th>Protein</th><th>Carbs</th><th>Fat</th><th>Meals</th></tr></thead><tbody>${r.map(x=>`<tr><td>${x.day}</td><td>${Math.round(x.calories)}</td><td>${Math.round(x.protein)} g</td><td>${Math.round(x.carbs)} g</td><td>${Math.round(x.fat)} g</td><td>${x.meals}</td></tr>`).join('')}</tbody><tfoot><tr><th>Daily average</th><th>${avg('calories')}</th><th>${avg('protein')} g</th><th>${avg('carbs')} g</th><th>${avg('fat')} g</th><th></th></tr></tfoot></table></div>`};
-function foodBlock(day){return `<div class="card"><b>Find a food</b><label class="f" for="fq" style="margin-top:10px">Search</label><input class="in" id="fq" placeholder="Try rice, egg or banana" oninput="findFood(this.value,'${day}')"><div id="fres"></div></div><div class="card"><b>Packaged food barcode</b><p class="sub" style="margin:6px 0 0">Type the number printed under the bars and the grams you ate.</p><div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap"><input class="in" id="bc" inputmode="numeric" placeholder="Barcode number" aria-label="Barcode number" style="max-width:240px"><input class="in" id="bg" type="number" min="1" value="100" aria-label="Grams eaten" style="max-width:110px"><button class="btn" style="width:auto;padding:12px 24px;margin:0" onclick="lookupBarcode('${day}')">Look up</button></div><p class="err" id="bce" role="alert"></p></div>`}
+function foodBlock(day){return `<div class="card"><b>Find a food</b><label class="f" for="fq" style="margin-top:10px">Search</label><input class="in" id="fq" placeholder="Try rice, egg or banana" oninput="findFood(this.value,'${day}')"><div id="fres"></div></div><div class="card"><b>Packaged food barcode</b><p class="sub" style="margin:6px 0 12px">Take or choose a photo of the barcode, or type the number printed under the bars. Then enter the grams you ate.</p><div style="display:flex;gap:10px;flex-wrap:wrap"><label class="btn ghost" style="display:inline-block;width:auto;padding:12px 20px;margin:0;cursor:pointer">Take photo<input type="file" accept="image/*" capture="environment" class="vh" onchange="scanBarcodePhoto(this,'${day}')"></label><label class="btn ghost" style="display:inline-block;width:auto;padding:12px 20px;margin:0;cursor:pointer">Choose photo<input type="file" accept="image/*" class="vh" onchange="scanBarcodePhoto(this,'${day}')"></label></div><div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap"><input class="in" id="bc" inputmode="numeric" placeholder="Barcode number" aria-label="Barcode number" style="max-width:240px"><input class="in" id="bg" type="number" min="1" value="100" aria-label="Grams eaten" style="max-width:110px"><button class="btn" style="width:auto;padding:12px 24px;margin:0" onclick="lookupBarcode('${day}')">Look up</button></div><p class="err" id="bce" role="alert"></p></div>`}
 async function findFood(q,day){const r=q.trim()?await api('/foods?q='+encodeURIComponent(q)):[];window.FR=r;$('fres').innerHTML=r.length?r.map((f,i)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #e6dccb"><span><b>${esc(f.name)}</b><br><small class="sub">${esc(f.serving)}: ${f.calories} kcal, ${f.protein} g protein, ${f.carbs} g carbs, ${f.fat} g fat</small></span><button class="link" onclick="addFood(${i},'${day}')">Add</button></div>`).join(''):(q.trim()?'<p class="sub">No match. Enter it manually below.</p>':'')}
 function addFood(i,day){const f=FR[i];return logMeal(f.name,day,f.calories,f.protein,f.carbs,f.fat)}
 async function logMeal(name,day,c,p,cb,f){try{await api('/logs','POST',{meal_name:name,day,log_time:nowHM(),calories:c,protein:p,carbs:cb,fat:f});VIEWS.nut($('view'),day)}catch(x){toast(x.message)}}
@@ -354,7 +372,7 @@ function meter(v){let n=0;if(v.length>=8)n++;if(v.length>=12)n++;if(/[a-z]/.test
  pm.style.width=(v?Math.max(n,1)*20:0)+'%';pm.style.background=C[n];pt.textContent=v?L[n]:'Use 8+ characters with a letter and a number.'}
 
 const ic=p=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
-const IC={dash:ic('<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>'),nut:ic('<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-2 2-3 5-3 8h3v10"/>'),rep:ic('<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'),mix:ic('<path d="M9 3h6M10 3v6L4 20h16L14 9V3"/>'),dev:ic('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),prof:ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>'),admin:ic('<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M17 4a3.5 3.5 0 0 1 0 7M22 20c0-3-2-5-5-5.7"/>'),out:ic('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>')};
+const IC={dash:ic('<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>'),nut:ic('<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-2 2-3 5-3 8h3v10"/>'),rep:ic('<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'),mix:ic('<path d="M9 3h6M10 3v6L4 20h16L14 9V3"/>'),dev:ic('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),prof:ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>'),admin:ic('<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M17 4a3.5 3.5 0 0 1 0 7M22 20c0-3-2-5-5-5.7"/>'),chat:ic('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>'),inbox:ic('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>'),out:ic('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>')};
 function modal(x){closeModal();const e=document.createElement('div');e.id='mo';e.className='mo';e.innerHTML='<div class="dlg" role="dialog" aria-modal="true">'+x+'</div>';e.onclick=v=>{if(v.target===e)closeModal()};document.body.append(e)}
 function closeModal(){const e=document.getElementById('mo');if(e)e.remove()}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
@@ -388,6 +406,35 @@ async function scanPhoto(inp,day){const f=inp.files[0],o=$('pres');if(!f)return;
  catch(x){o.innerHTML='<p class="err" style="margin-top:12px">'+esc(x.message)+'</p>'}inp.value=''}
 function addPhoto(i,day){const x=PR[i];return logMeal(x.name+' (photo)',day,x.calories,x.protein,x.carbs,x.fat)}
 async function addAllPhoto(day){try{for(const x of PR)await api('/logs','POST',{meal_name:x.name+' (photo)',day,log_time:nowHM(),calories:x.calories,protein:x.protein,carbs:x.carbs,fat:x.fat});VIEWS.nut($('view'),day)}catch(x){toast(x.message,1)}}
+
+/* ---- Barcode by photo: BarcodeDetector where available, otherwise the bundled ZXing reader ---- */
+const loadZX=()=>window.ZXing?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='/vendor/zxing.min.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+async function scanBarcodePhoto(inp,day){const f=inp.files[0],e=$('bce');inp.value='';if(!f)return;
+ if(f.size>10*1048576){e.textContent='That photo is too large (10 MB at most).';return}
+ e.textContent='Reading the barcode…';
+ try{let code='';
+  if('BarcodeDetector' in window){try{code=(await new BarcodeDetector().detect(await createImageBitmap(f)))[0]?.rawValue||''}catch{}}
+  if(!code){await loadZX();const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});code=(await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(url)).getText()}
+  $('bc').value=code;e.textContent='';await lookupBarcode(day)}
+ catch{e.textContent='I could not read a barcode in that photo. Retake it closer and in good light with the bars flat, or type the number.'}}
+/* ---- Support chat: customer <-> admin, AI answers when no admin is online ---- */
+function paintChat(ms,mine){const b=$('cmsgs');if(!b)return;const near=b.scrollHeight-b.scrollTop-b.clientHeight<80,first=!b.children.length,who={ai:'AI assistant',admin:'Admin',customer:'Customer'};
+ b.innerHTML=ms.length?ms.map(m=>`<div class="msg ${m.sender===mine?'me':'them'}"><small>${who[m.sender]}, ${new Date(m.created_at+'Z').toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small><p>${esc(m.body)}</p></div>`).join(''):'<p class="sub" style="padding:18px">No messages yet. Tell us what is wrong with your dispenser.</p>';
+ if(near||first)b.scrollTop=b.scrollHeight}
+VIEWS.chat=async function(el){
+ el.innerHTML=`<h1>Support</h1><p class="sub" id="cst">Checking who is online…</p><div class="card" style="padding:0;overflow:hidden"><div id="cmsgs" class="chat" aria-live="polite"></div><form class="cform" onsubmit="return sendChat(event)"><input class="in" id="cin" maxlength="1000" placeholder="Describe the dispenser problem" aria-label="Message" autocomplete="off" required><button class="btn" style="width:auto;padding:12px 22px;margin:0">Send</button></form></div>`;
+ const load=async()=>{const d=await api('/chat');if(!$('cst'))return;$('cst').textContent=d.admin_online?'An admin is online and will reply shortly.':'No admin is online right now. The AI assistant will help, and an admin will follow up later.';paintChat(d.messages,'customer')};
+ await load();window.chatTimer=setInterval(()=>load().catch(()=>{}),4000)};
+async function sendChat(e){e.preventDefault();const f=e.target,i=$('cin'),t=i.value.trim(),b=f.querySelector('button');if(!t)return false;i.value='';b.disabled=true;
+ try{const d=await api(f.dataset.to||'/chat','POST',{body:t});paintChat(d.messages,f.dataset.me||'customer')}catch(x){toast(x.message,1);i.value=t}b.disabled=false;i.focus();return false}
+VIEWS.inbox=async function(el){
+ const draw=async()=>{const l=await api('/admin/chats'),b=$('inb');if(!b)return;b.innerHTML=l.length?l.map(c=>`<button class="thr" onclick="openThread(${c.user_id})"><b>${esc(c.username)}</b>${c.waiting?`<span class="pill">${c.waiting} waiting</span>`:''}<br><small class="sub">${esc(c.last)}</small></button>`).join(''):'<p class="sub">No customer messages yet.</p>'};
+ el.innerHTML=`<h1>Messages</h1><p class="sub">Customers see you as online while you are logged in. If no admin is online, the AI assistant answers first.</p><div class="card" id="inb"></div>`;
+ await draw();window.chatTimer=setInterval(()=>draw().catch(()=>{}),5000)};
+async function openThread(uid){clearInterval(window.chatTimer);
+ $('view').innerHTML=`<button class="link" onclick="view('inbox')">Back to messages</button><h1 id="tn" style="margin-top:8px">Customer</h1><div class="card" id="tdev"></div><div class="card" style="padding:0;overflow:hidden"><div id="cmsgs" class="chat" aria-live="polite"></div><form class="cform" data-to="/admin/chats/${uid}" data-me="admin" onsubmit="return sendChat(event)"><input class="in" id="cin" maxlength="1000" placeholder="Write a reply" aria-label="Reply" autocomplete="off" required><button class="btn" style="width:auto;padding:12px 22px;margin:0">Reply</button></form></div>`;
+ const load=async()=>{const d=await api('/admin/chats/'+uid);if(!$('tn'))return;$('tn').textContent=d.username;$('tdev').innerHTML='<b>Dispenser status</b><p class="sub" style="margin:6px 0 0">'+esc(d.device)+'</p>';paintChat(d.messages,'admin')};
+ await load();window.chatTimer=setInterval(()=>load().catch(()=>{}),4000)}
 </script>
 </body>
 </html>
