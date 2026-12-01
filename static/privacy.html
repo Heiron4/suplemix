@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#055748">
+<title>Privacy Policy and Data Consent | SupleMix</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="/legal.css">
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="logo" href="/">Suple<span>Mix</span></a>
+  <h1>Privacy Policy and Data Consent</h1>
+  <p>Version 2026-12-01 · Last updated December 1, 2026</p>
+</div></header>
+<main>
+
+<div class="card note">
+  <b>In short:</b> we collect only what SupleMix needs to work, including health-related details you enter. We do <b>not</b> sell your data or show ads.
+  Photos and chat messages may be processed by an AI service. You can download your data, delete your chat, or delete your whole account whenever you like.
+  This policy follows the Philippine <b>Data Privacy Act of 2012 (Republic Act No. 10173)</b>.
+</div>
+
+<nav class="card toc" aria-label="Contents"><b>Contents</b>
+<ol>
+  <li><a href="#p1">Who is responsible for your data</a></li>
+  <li><a href="#p2">What we collect</a></li>
+  <li><a href="#p3">Why we use it</a></li>
+  <li><a href="#p4">Who receives it</a></li>
+  <li><a href="#p5">Who can see it inside SupleMix</a></li>
+  <li><a href="#p6">How long we keep it</a></li>
+  <li><a href="#p7">How we protect it</a></li>
+  <li><a href="#p8">Your rights</a></li>
+  <li><a href="#p9">Local storage and cookies</a></li>
+  <li><a href="#p10">Children</a></li>
+  <li><a href="#p11">Data stored outside the Philippines</a></li>
+  <li><a href="#p12">Changes and contact</a></li>
+  <li><a href="#p13">Your consent</a></li>
+</ol></nav>
+
+<section class="card" id="p1">
+  <h2>1. Who is responsible for your data</h2>
+  <p>The SupleMix team (Group 4, BSIT, College of Computer Studies, Quezon City University) is the <b>personal information controller</b> for the data described here. Privacy questions and requests go to <a href="mailto:suplemixinc@gmail.com">suplemixinc@gmail.com</a>.</p>
+</section>
+
+<section class="card" id="p2">
+  <h2>2. What we collect</h2>
+  <div class="tw"><table>
+    <thead><tr><th>Data</th><th>Details</th><th>Where it comes from</th></tr></thead>
+    <tbody>
+      <tr><td><b>Account</b></td><td>Username, email address, password (stored only as a one-way bcrypt hash), role, email-verification status, the version and time of your consent.</td><td>You, when you sign up</td></tr>
+      <tr><td><b>Health and body data</b> <small>(sensitive personal information)</small></td><td>Gender, weight, height, date of birth, workout frequency, fitness goal, and the calorie, protein, carb, and fat targets calculated from them.</td><td>You, during setup</td></tr>
+      <tr><td><b>Nutrition records</b></td><td>Meals you log: name, date, time, calories, protein, carbs, fat.</td><td>You, by typing, search, barcode, or AI photo scan</td></tr>
+      <tr><td><b>Meal photos</b></td><td>Photos you choose to scan are resized in your browser and sent to an AI service for analysis. <b>We do not keep the photo</b>; we keep only the meal you choose to save.</td><td>You</td></tr>
+      <tr><td><b>Supplements and dispenser</b></td><td>Your mixes and schedules, dispenser stock levels, connection status, your private device key, and a history of dispensing results and error messages.</td><td>You and your dispenser</td></tr>
+      <tr><td><b>Support chat</b></td><td>Messages between you, administrators, and the AI assistant, with times.</td><td>You and our staff</td></tr>
+      <tr><td><b>Technical data</b></td><td>Your IP address and request details in server logs and short-lived memory used to limit repeated sign-ups and login attempts; a login token in your browser (see section 9).</td><td>Your browser or device</td></tr>
+    </tbody>
+  </table></div>
+  <p>We do not collect your precise location, contacts, or advertising identifiers, and we do not use analytics trackers.</p>
+</section>
+
+<section class="card" id="p3">
+  <h2>3. Why we use it</h2>
+  <ul>
+    <li>To create and secure your account, verify your email, and log you in.</li>
+    <li>To calculate your TDEE and nutrition targets and show your dashboard, reports, and alerts.</li>
+    <li>To recognize food in photos and suggest nutrition values (with your review).</li>
+    <li>To store your mixes, send commands to your dispenser, and keep dispensing history and stock estimates.</li>
+    <li>To suggest a supplement amount when you fall short of a target (you must confirm it).</li>
+    <li>To answer support requests, using an administrator or the AI assistant.</li>
+    <li>To keep the Service safe, prevent abuse, and fix errors.</li>
+  </ul>
+  <p><b>Basis:</b> your <b>consent</b> (which you give when you sign up, and which is required for health data, which the Data Privacy Act treats as sensitive personal information), and what is necessary to provide the Service you asked for. We do not use your data for marketing, profiling for advertisers, or automated decisions with legal effect.</p>
+</section>
+
+<section class="card" id="p4">
+  <h2>4. Who receives it</h2>
+  <p>We share data only with service providers that help us run SupleMix, and only what they need:</p>
+  <div class="tw"><table>
+    <thead><tr><th>Provider</th><th>Purpose</th><th>What it receives</th></tr></thead>
+    <tbody>
+      <tr><td>Google (Gemini API)</td><td>Meal photo analysis; support AI assistant</td><td>The photo you scan; your recent support messages and your dispenser status. Not your name, email, or password.</td></tr>
+      <tr><td>Open Food Facts</td><td>Barcode lookups</td><td>The barcode number, requested directly from your browser (the service also sees your IP address).</td></tr>
+      <tr><td>Brevo</td><td>Sending the verification code</td><td>Your email address, username, and the code.</td></tr>
+      <tr><td>Hosting and database providers (for example Render and Supabase)</td><td>Running the app and storing the database</td><td>All data described above, stored on their servers.</td></tr>
+      <tr><td>Google Fonts</td><td>Loading the typeface</td><td>Your IP address and browser details, as with any web font.</td></tr>
+    </tbody>
+  </table></div>
+  <p>These providers have their own privacy practices, which we do not control. We do not sell or rent your personal data. We may disclose data if required by law or a lawful order.</p>
+</section>
+
+<section class="card" id="p5">
+  <h2>5. Who can see it inside SupleMix</h2>
+  <p>Only you can see your account. <b>Administrators</b> (the project team’s support staff) can view customer profiles, targets, today’s meal totals, dispenser status, and support chats so they can provide support. Admin access is limited to those roles and is read-only for profile and nutrition data.</p>
+</section>
+
+<section class="card" id="p6">
+  <h2>6. How long we keep it</h2>
+  <ul>
+    <li>Account data is kept <b>until you delete your account</b>.</li>
+    <li>When you delete your account, your profile, targets, meal logs, mixes, dispenser data and history, verification codes, and support chat are <b>permanently deleted from our database</b>. Copies in provider backups may remain until they expire or are overwritten.</li>
+    <li>When you delete your support chat, all of its messages are permanently deleted. The AI service may keep its own records under its own policy.</li>
+    <li>Sign-ups that are never verified are replaced or removed when the same username or email signs up again.</li>
+    <li>Server logs and in-memory rate-limit counters are kept only briefly.</li>
+  </ul>
+</section>
+
+<section class="card" id="p7">
+  <h2>7. How we protect it</h2>
+  <ul>
+    <li>Passwords are stored as bcrypt hashes, never in plain text.</li>
+    <li>Traffic uses HTTPS, with security headers and limited allowed content sources.</li>
+    <li>Email verification codes expire after 10 minutes, are stored hashed, and allow only a few attempts.</li>
+    <li>Sign-up, login, photo, chat, and account-deletion attempts are rate-limited.</li>
+    <li>Role-based access separates customers from administrators, and the database is configured to block direct public access.</li>
+  </ul>
+  <p>No system is perfectly secure. If a breach that puts your rights at risk occurs, we will act as required by the Data Privacy Act, including notifying you and the National Privacy Commission when required.</p>
+</section>
+
+<section class="card" id="p8">
+  <h2>8. Your rights</h2>
+  <p>Under the Data Privacy Act you have the right to be informed, to object, to access, to correct, to erase or block, to data portability, to damages, and to complain. In SupleMix:</p>
+  <ul>
+    <li><b>Access and portability:</b> Profile → <b>Download my data</b> gives you a file with everything we hold about you.</li>
+    <li><b>Correct:</b> Profile → <b>Update my details</b>; delete or re-enter meals and mixes.</li>
+    <li><b>Erase chat:</b> Support or Profile → <b>Delete chat</b>.</li>
+    <li><b>Erase everything and withdraw consent:</b> Profile → <b>Delete my account</b>. Because the Service cannot run without your consent to process this data, withdrawing consent means closing the account.</li>
+    <li><b>Object, ask questions, or anything else:</b> write to <a href="mailto:suplemixinc@gmail.com">suplemixinc@gmail.com</a>. We will reply within a reasonable time.</li>
+    <li><b>Complain:</b> you may file a complaint with the <b>National Privacy Commission</b> of the Philippines (<a href="https://privacy.gov.ph" rel="noopener" target="_blank">privacy.gov.ph</a>).</li>
+  </ul>
+</section>
+
+<section class="card" id="p9">
+  <h2>9. Local storage and cookies</h2>
+  <p>SupleMix does not use advertising or analytics cookies. It stores one item in your browser’s local storage: a <b>login token</b> that keeps you signed in for up to 12 hours. It is removed when you log out or delete your account.</p>
+</section>
+
+<section class="card" id="p10">
+  <h2>10. Children</h2>
+  <p>SupleMix is not for children under 13, and we do not knowingly collect their data. Users aged 13 to 17 should use the Service only with a parent’s or guardian’s knowledge and consent. If you believe a child has signed up without permission, contact us and we will delete the account.</p>
+</section>
+
+<section class="card" id="p11">
+  <h2>11. Data stored outside the Philippines</h2>
+  <p>Our hosting, database, email, and AI providers may process data on servers outside the Philippines. By consenting, you agree to this transfer. We choose providers that apply security measures, and we remain responsible for the data we hand to them.</p>
+</section>
+
+<section class="card" id="p12">
+  <h2>12. Changes and contact</h2>
+  <p>We may update this policy. The version and date are shown at the top. For important changes we will ask you to review and accept the new version when you next log in. Contact: <a href="mailto:suplemixinc@gmail.com">suplemixinc@gmail.com</a>.</p>
+</section>
+
+<section class="card" id="p13">
+  <h2>13. Your consent</h2>
+  <p>When you create an account, you tick two boxes. By ticking them you confirm that:</p>
+  <ul>
+    <li>you have read and agree to the <a href="/terms.html">Terms and Conditions &amp; User Agreement</a> and this Privacy Policy; and</li>
+    <li>you <b>freely and specifically consent</b> to SupleMix collecting, storing, and processing your <b>health and body information</b> (weight, height, date of birth, gender, activity level, goals, meals, nutrition targets, supplement use, and meal photos), including sending meal photos and support messages to a third-party AI service, for the purposes in section 3.</li>
+  </ul>
+  <p>You can withdraw your consent at any time by deleting your account (section 8). Withdrawing does not affect processing done before that.</p>
+</section>
+
+</main>
+<footer><a href="/terms.html">Terms and Conditions</a> · <a href="/">Back to SupleMix</a><br>© SupleMix · Quezon City University</footer>
+</body>
+</html>

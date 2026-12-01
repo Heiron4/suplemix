@@ -183,6 +183,21 @@ label.btn:focus-within{outline:3px solid #00C7A5;outline-offset:2px}
 .cform{display:flex;gap:10px;padding:14px;border-top:1px solid #e6dccb}.cform .in{flex:1}
 .pill{background:#E0A800;color:#3a2d00;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px;margin-left:8px}
 .thr{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #e6dccb;padding:12px 0;font:inherit;color:inherit;cursor:pointer}
+/* forgot password screen (same look as login / register) */
+#forgot{padding:0;background:linear-gradient(165deg,#066350,#032f27);color:#fff}
+@media(min-width:860px){#forgot.on{display:grid;grid-template-columns:1fr 1fr;min-height:100vh}
+#forgot .hero{display:flex;flex-direction:column;justify-content:center;align-items:center;border-radius:0;padding:64px 48px}
+#forgot .logo{font-size:56px}#forgot .hero b{font-size:28px;margin-top:18px}#forgot .hero small{font-size:16px;max-width:380px}
+#forgot .panel{justify-content:center;width:100%;max-width:520px;margin:0 auto;padding:48px}}
+/* consent, legal links, danger actions */
+.agree{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.45;margin:12px 0 0;cursor:pointer;font-weight:500}
+.agree input{flex:none;width:20px;height:20px;margin:1px 0 0;accent-color:var(--teal)}
+.agree a,.legal a{color:var(--teal);font-weight:700}
+.dlg .agree a,.card a,.dlg .legal a{color:var(--green)}
+.legal{text-align:center;font-size:12px;margin:10px 0 0}
+#nav .py a{color:inherit;font-weight:600}
+.btn.danger{background:var(--err);color:#fff;box-shadow:0 8px 18px rgba(192,57,43,.28)}
+.btn.ghost.danger{background:transparent;color:var(--err);border-color:var(--err);box-shadow:none}
 .fab{position:fixed;right:20px;bottom:92px;width:56px;height:56px;border-radius:50%;border:0;background:#055748;color:#fff;display:none;place-items:center;box-shadow:0 14px 28px -10px rgba(5,87,72,.7);cursor:pointer;z-index:6;transition:transform .15s}
 body.shell .fab{display:grid}.fab:hover{transform:scale(1.06)}.fab svg{width:26px;height:26px}
 @media(min-width:801px){.fab{bottom:28px}}
@@ -197,9 +212,11 @@ body.shell .fab{display:grid}.fab:hover{transform:scale(1.06)}.fab svg{width:26p
   <form class="panel" onsubmit="return go(event,doLogin)">
     <label class="f" for="li">Username or email</label><input class="in" id="li" autocomplete="username" required>
     <label class="f" for="lp">Password</label><div class="pw"><input class="in" id="lp" type="password" autocomplete="current-password" maxlength="72" required><button type="button" class="eye" onclick="tp(this)" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="on"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></g><g class="off"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></g></svg></button></div>
+    <p style="text-align:right;margin:8px 0 0"><button type="button" class="link" onclick="showForgot()">Forgot password?</button></p>
     <p class="err" id="lerr" role="alert"></p>
     <button class="btn">Log in</button>
     <p style="text-align:center;font-size:14px">New to SupleMix? <button type="button" class="link" onclick="show('register')">Create account</button></p>
+    <p class="legal"><a href="/terms.html" target="_blank" rel="noopener">Terms &amp; Conditions</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p>
   </form>
 </section>
 
@@ -211,6 +228,8 @@ body.shell .fab{display:grid}.fab:hover{transform:scale(1.06)}.fab svg{width:26p
     <label class="f" for="re">Email</label><input class="in" id="re" type="email" autocomplete="email" required>
     <label class="f" for="rp">Password (8 characters or more)</label><div class="pw"><input class="in" id="rp" type="password" minlength="8" maxlength="72" pattern="(?=.*[A-Za-z])(?=.*\d).{8,72}" title="At least 8 characters with a letter and a number" autocomplete="new-password" oninput="meter(this.value)" required><button type="button" class="eye" onclick="tp(this)" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="on"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></g><g class="off"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></g></svg></button></div><div class="meter" aria-hidden="true"><i id="pm"></i></div><small id="pt" class="hint">Use 8+ characters with a letter and a number.</small>
     <label class="f" for="rp2">Confirm password</label><div class="pw"><input class="in" id="rp2" type="password" maxlength="72" autocomplete="new-password" required><button type="button" class="eye" onclick="tp(this)" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="on"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></g><g class="off"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></g></svg></button></div>
+    <label class="agree" for="rt"><input type="checkbox" id="rt" required><span>I have read and agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms and Conditions &amp; User Agreement</a> and the <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
+    <label class="agree" for="rh"><input type="checkbox" id="rh" required><span>I consent to SupleMix collecting and processing my health and body information (weight, height, date of birth, activity, goals, meals and meal photos), including by a third-party AI service that analyzes my photos and support messages. I can withdraw this by deleting my account.</span></label>
     <p class="err" id="rerr" role="alert"></p>
     <button class="btn">Create account</button>
     <p style="text-align:center;font-size:14px">Already have an account? <button type="button" class="link" onclick="show('login')">Log in</button></p>
@@ -226,6 +245,27 @@ body.shell .fab{display:grid}.fab:hover{transform:scale(1.06)}.fab svg{width:26p
     <p class="err" id="verr" role="alert"></p>
     <button class="btn" id="vbtn">Verify</button>
     <p style="text-align:center;font-size:14px"><button type="button" class="link" id="rs" onclick="resend()">Resend code</button> · <button type="button" class="link" onclick="show('register')">Use a different email</button></p>
+    <small class="hint" style="text-align:center">The code expires in 10 minutes. Check your spam folder too.</small>
+  </form>
+</section>
+
+<!-- FORGOT PASSWORD (step 1: email, step 2: code + new password) -->
+<section class="screen" id="forgot">
+  <div class="hero"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 34c-9 0-15-6-15-16 10 0 15 5 15 16z" fill="#0b6b59"/><path d="M32 34c0-12 6-19 17-20 0 12-6 20-17 20z" fill="#00a98d"/><path d="M12 38h40c0 10-9 18-20 18S12 48 12 38z" fill="#0F3D33"/></svg><div class="logo">Suple<span>Mix</span></div><b>Reset your password</b><small>We’ll email you a 6-digit code.</small></div>
+  <form class="panel" id="fgA" onsubmit="return go(event,doForgot)">
+    <label class="f" for="fe">Email</label><input class="in" id="fe" type="email" autocomplete="email" required>
+    <p class="err" role="alert"></p>
+    <button class="btn">Send code</button>
+    <p style="text-align:center;font-size:14px"><button type="button" class="link" onclick="show('login')">Back to log in</button></p>
+  </form>
+  <form class="panel" id="fgB" style="display:none" onsubmit="return go(event,doReset)">
+    <p style="margin:8px 0 4px;text-align:center;line-height:1.5">Enter the 6-digit code we sent to<br><b id="fmail"></b></p>
+    <label class="f" for="fc">Code</label><input class="in" id="fc" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\d{6}" title="6 digits" required>
+    <label class="f" for="fp">New password (8 characters or more)</label><div class="pw"><input class="in" id="fp" type="password" minlength="8" maxlength="72" pattern="(?=.*[A-Za-z])(?=.*\d).{8,72}" title="At least 8 characters with a letter and a number" autocomplete="new-password" required><button type="button" class="eye" onclick="tp(this)" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="on"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></g><g class="off"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/></g></svg></button></div><small class="hint">Use a letter and a number.</small>
+    <label class="f" for="fp2">Confirm new password</label><input class="in" id="fp2" type="password" maxlength="72" autocomplete="new-password" required>
+    <p class="err" role="alert"></p>
+    <button class="btn">Reset password</button>
+    <p style="text-align:center;font-size:14px"><button type="button" class="link" onclick="resendReset()">Resend code</button> · <button type="button" class="link" onclick="show('login')">Back to log in</button></p>
     <small class="hint" style="text-align:center">The code expires in 10 minutes. Check your spam folder too.</small>
   </form>
 </section>
@@ -298,7 +338,7 @@ async function doLogin(){const d=await api('/auth/login','POST',{identifier:li.v
 async function doRegister(){if(rp.value!==rp2.value)throw new Error('Passwords do not match.');const d=await api('/auth/register','POST',{username:ru.value.trim(),email:re.value.trim(),password:rp.value});localStorage.tok=d.token;show('o1')}
 const tiles=t=>[['Calories',t.calories,' kcal'],['Protein',t.protein,' g'],['Carbs',t.carbs,' g'],['Fat',t.fat,' g']].map(([n,v,u])=>`<div class="tgt"><span>${n}</span><b>${Number(v).toLocaleString()}${u}</b></div>`).join('');
 async function finish(b){b.disabled=true;$('o3err').textContent='';try{const t=await api('/me/onboarding','PUT',P);$('tg').innerHTML=tiles(t);show('o4')}catch(x){$('o3err').textContent=x.message}b.disabled=false}
-async function enter(){try{const m=await api('/me');show(m.onboarded||m.role==='admin'?'home':'o1')}catch{logout()}}
+async function enter(){try{const m=await api('/me');if(m.needs_consent)await askConsent();show(m.onboarded||m.role==='admin'?'home':'o1')}catch{logout()}}
 function logout(){delete localStorage.tok;clearInterval(window.hb);clearInterval(window.chatTimer);show('login')}
 if(localStorage.tok)enter();
 let ME=null;const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
@@ -306,7 +346,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const pct=(a,b)=>b?Math.round(a/b*100):0;
 async function openShell(){ME=await api('/me');document.body.classList.add('shell');
  const items=ME.role==='admin'?[['admin','Customers'],['inbox','Messages']]:[['dash','Home'],['nut','Nutrition'],['rep','Reports'],['mix','Mixes'],['dev','Device'],['prof','Profile']];
- $('nav').innerHTML='<div class="logo">Suple<span>Mix</span></div>'+items.map(([v,l])=>`<button data-v="${v}" onclick="view('${v}')">${IC[v]||''}<span>${l}</span></button>`).join('')+'<small class="py">Powered by Python · FastAPI</small><button class="out" onclick="logout()">'+IC.out+'<span>Log out</span></button>';
+ $('nav').innerHTML='<div class="logo">Suple<span>Mix</span></div>'+items.map(([v,l])=>`<button data-v="${v}" onclick="view('${v}')">${IC[v]||''}<span>${l}</span></button>`).join('')+'<small class="py"><a href="/terms.html" target="_blank" rel="noopener">Terms</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a><br>Powered by Python · FastAPI</small><button class="out" onclick="logout()">'+IC.out+'<span>Log out</span></button>';
  document.getElementById('fab')?.remove();clearInterval(window.hb);
  if(ME.role==='admin'){const hb=()=>api('/admin/presence','POST').catch(()=>{});hb();window.hb=setInterval(hb,20000)}
  else{const f=document.createElement('button');f.id='fab';f.className='fab';f.setAttribute('aria-label','Support chat');f.innerHTML=IC.chat;f.onclick=()=>view('chat');document.body.append(f)}
@@ -334,7 +374,8 @@ async dev(el){const [d,l]=await Promise.all([api('/device'),api('/device/logs')]
  const b2='background:#fff;color:var(--green);border:1px solid var(--green)';
  el.innerHTML=`<h1>My SupleMix device</h1><p class="sub">${d.live?'Your ESP32 dispenser is connected.':d.online?'Simulator mode: no ESP32 is connected yet.':'Offline.'}</p><div class="card"><b>Ingredient levels</b>${lv('Protein powder',d.powder_level)}${lv('Capsules',d.capsule_level)}<button class="btn" style="width:auto;padding:12px 24px;margin:8px 12px 0 0" onclick="devAct('/device/refill','POST')">Refill all</button><button class="btn" style="width:auto;padding:12px 24px;margin:8px 0 0;${b2}" onclick="devAct('/device/online','PUT',{online:${!d.online}})">${d.online?'Simulate offline':'Reconnect'}</button></div><div class="card"><b>Device key</b><p class="sub" style="margin:6px 0 8px">Paste this into <code>DEVICE_KEY</code> in the ESP32 sketch to pair it with your account. Keep it private.</p><code style="word-break:break-all;background:#fff;padding:8px 10px;border-radius:10px;display:block">${esc(d.key||"")}</code></div><div class="card"><b>Recent dispensing</b>${l.length?l.map(x=>`<p style="margin:8px 0"><small class="sub">${x.created_at.slice(0,16).replace('T',' ')} UTC</small><br>${esc(x.mix_name)}: ${x.status==='pending'||x.status==='sent'?'waiting for the device':x.status}${x.status==='failed'?', '+esc(x.message):''}</p>`).join(''):'<p class="sub">Nothing dispensed yet.</p>'}</div>`},
 async prof(el){const m=ME,bmi=m.weight/((m.height/100)**2);
- el.innerHTML=`<h1>${esc(m.username)}</h1><p class="sub">${esc(m.email)}</p><div class="grid">${stat('Weight',m.weight+' kg')}${stat('Height',m.height+' cm')}${stat('BMI',bmi.toFixed(1))}</div><div class="card"><b>Your plan</b><p class="sub">${esc(m.goal)}, ${esc(m.workout_routine)}</p>${tiles(m.targets)}<button class="btn" style="width:auto;padding:12px 24px;margin:0" onclick="show('o1')">Update my details</button> <button class="link" style="margin-left:16px" onclick="logout()">Log out</button></div>`},
+ el.innerHTML=`<h1>${esc(m.username)}</h1><p class="sub">${esc(m.email)}</p><div class="grid">${stat('Weight',m.weight+' kg')}${stat('Height',m.height+' cm')}${stat('BMI',bmi.toFixed(1))}</div><div class="card"><b>Your plan</b><p class="sub">${esc(m.goal)}, ${esc(m.workout_routine)}</p>${tiles(m.targets)}<button class="btn" style="width:auto;padding:12px 24px;margin:0" onclick="show('o1')">Update my details</button> <button class="link" style="margin-left:16px" onclick="logout()">Log out</button></div>
+ <div class="card"><b>Privacy &amp; data</b><p class="sub" style="margin:6px 0 14px">You control your data. ${m.terms_accepted_at?'You accepted the Terms and Privacy Policy on '+esc(String(m.terms_accepted_at).slice(0,10))+'.':''}</p><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" style="width:auto;padding:12px 20px;margin:0" onclick="exportData()">Download my data</button><button class="btn ghost" style="width:auto;padding:12px 20px;margin:0" onclick="clearChat(0)">Delete my support chat</button><button class="btn ghost danger" style="width:auto;padding:12px 20px;margin:0" onclick="askDelete()">Delete my account</button></div><p class="sub" style="margin:14px 0 0"><a href="/terms.html" target="_blank" rel="noopener">Terms and Conditions</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a></p></div>`},
 async admin(el){const us=await api('/admin/users');
  window.drawUsers=q=>us.filter(u=>(u.username+u.email).toLowerCase().includes(q.toLowerCase())).map(u=>`<tr><td><button class="link" onclick="adminUser(${u.user_id})">${esc(u.username)}</button></td><td>${esc(u.email)}</td><td>${u.role}</td><td>${u.onboarded?'Set up':'Not set up'}</td></tr>`).join('')||'<tr><td colspan="4">No matching users.</td></tr>';
  el.innerHTML=`<h1>Customers</h1><p class="sub">${us.length} accounts. Select a username to view details. <button class="link" onclick="logout()">Log out</button></p><label class="f" for="q" style="margin-top:0">Search</label><input class="in" id="q" placeholder="Username or email" style="max-width:320px;margin-bottom:14px" oninput="$('tb').innerHTML=drawUsers(this.value)"><div class="card" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Setup</th></tr></thead><tbody id="tb">${drawUsers('')}</tbody></table></div><div id="det"></div>`}};
@@ -373,9 +414,9 @@ function meter(v){let n=0;if(v.length>=8)n++;if(v.length>=12)n++;if(/[a-z]/.test
 
 const ic=p=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 const IC={dash:ic('<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>'),nut:ic('<path d="M7 3v8a2 2 0 0 0 4 0V3M9 11v10M17 3c-2 2-3 5-3 8h3v10"/>'),rep:ic('<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>'),mix:ic('<path d="M9 3h6M10 3v6L4 20h16L14 9V3"/>'),dev:ic('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),prof:ic('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/>'),admin:ic('<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6M17 4a3.5 3.5 0 0 1 0 7M22 20c0-3-2-5-5-5.7"/>'),chat:ic('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>'),inbox:ic('<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/>'),out:ic('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>')};
-function modal(x){closeModal();const e=document.createElement('div');e.id='mo';e.className='mo';e.innerHTML='<div class="dlg" role="dialog" aria-modal="true">'+x+'</div>';e.onclick=v=>{if(v.target===e)closeModal()};document.body.append(e)}
+function modal(x,lock){closeModal();const e=document.createElement('div');e.id='mo';e.className='mo';e.innerHTML='<div class="dlg" role="dialog" aria-modal="true">'+x+'</div>';if(lock)e.dataset.lock=1;else e.onclick=v=>{if(v.target===e)closeModal()};document.body.append(e)}
 function closeModal(){const e=document.getElementById('mo');if(e)e.remove()}
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('#mo[data-lock]'))closeModal()});
 function toast(m,bad){const t=document.createElement('div');t.className='toast'+(bad?' bad':'');t.textContent=m;t.setAttribute('role','status');document.body.append(t);setTimeout(()=>t.remove(),3500)}
 async function mixNow(id){const [ms,d]=await Promise.all([api('/mixes'),api('/device')]),m=ms.find(x=>x.mix_id===id);if(!m)return;
  const low=(m.powder_scoops>0&&d.powder_level<10)||(m.capsules>0&&d.capsule_level<10),ok=d.online&&!low;
@@ -395,7 +436,7 @@ function showVerify(email){VE=email;$('vmail').textContent=email.replace(/(^.{1,
 async function doVerify(){const code=boxes().map(x=>x.value).join('');if(code.length<6)throw new Error('Enter all 6 digits.');
  try{const d=await api('/auth/verify','POST',{email:VE,code});localStorage.tok=d.token;toast('Email verified. Welcome!');await enter()}catch(x){boxes().forEach(e=>e.value='');boxes()[0].focus();throw x}}
 async function resend(){try{await api('/auth/resend','POST',{email:VE});toast('A new code is on its way.');cooldown(60)}catch(x){toast(x.message,1)}}
-async function doRegister(){if(rp.value!==rp2.value)throw new Error('Passwords do not match.');await api('/auth/register','POST',{username:ru.value.trim(),email:re.value.trim(),password:rp.value});showVerify(re.value.trim().toLowerCase())}
+async function doRegister(){if(rp.value!==rp2.value)throw new Error('Passwords do not match.');if(!rt.checked||!rh.checked)throw new Error('Please tick both boxes to agree and give your consent.');await api('/auth/register','POST',{username:ru.value.trim(),email:re.value.trim(),password:rp.value,accept_terms:rt.checked,consent_health:rh.checked});showVerify(re.value.trim().toLowerCase())}
 async function doLogin(){try{const d=await api('/auth/login','POST',{identifier:li.value.trim(),password:lp.value});localStorage.tok=d.token;await enter()}catch(x){if(x.message.startsWith('EMAIL_NOT_VERIFIED:'))return showVerify(x.message.split(':')[1]);throw x}}
 
 function photoBlock(day){return `<div class="card"><b>Scan a meal with your camera</b><p class="sub" style="margin:6px 0 12px">Take or choose a photo and the AI estimates calories and macros. You review before saving.</p><label class="btn" style="display:inline-block;width:auto;padding:12px 24px;margin:0;cursor:pointer">Take or choose a photo<input type="file" accept="image/*" capture="environment" hidden onchange="scanPhoto(this,'${day}')"></label><div id="pres" aria-live="polite"></div></div>`}
@@ -417,12 +458,36 @@ async function scanBarcodePhoto(inp,day){const f=inp.files[0],e=$('bce');inp.val
   if(!code){await loadZX();const url=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(f)});code=(await new ZXing.BrowserMultiFormatReader().decodeFromImageUrl(url)).getText()}
   $('bc').value=code;e.textContent='';await lookupBarcode(day)}
  catch{e.textContent='I could not read a barcode in that photo. Retake it closer and in good light with the bars flat, or type the number.'}}
+/* ---- Forgot password ---- */
+let FEM='';
+function showForgot(){$('fgA').style.display='flex';$('fgB').style.display='none';$('fgA').querySelector('.err').textContent='';$('fe').value=li.value.includes('@')?li.value.trim():'';show('forgot');$('fe').focus()}
+async function doForgot(){const email=$('fe').value.trim();await api('/auth/forgot','POST',{email});FEM=email.toLowerCase();
+ $('fmail').textContent=FEM.replace(/(^.{1,2}).*(@.*$)/,'$1•••$2');$('fgA').style.display='none';$('fgB').style.display='flex';$('fc').value='';$('fp').value='';$('fp2').value='';$('fc').focus();
+ toast('If that email has an account, a code is on its way.')}
+async function doReset(){if($('fp').value!==$('fp2').value)throw new Error('Passwords do not match.');
+ await api('/auth/reset','POST',{email:FEM,code:$('fc').value.trim(),password:$('fp').value});$('fc').value=$('fp').value=$('fp2').value='';lp.value='';li.value=FEM;show('login');toast('Password updated. Log in with your new password.')}
+async function resendReset(){try{await api('/auth/forgot','POST',{email:FEM});toast('If that email has an account, a new code is on its way.')}catch(x){toast(x.message,1)}}
+/* ---- Privacy: consent gate, download data, delete chat, delete account ---- */
+function askConsent(){return new Promise((ok,no)=>{
+ modal(`<h2>Before you continue</h2><p class="sub">Please review and accept our Terms and Privacy Policy to keep using SupleMix.</p>
+ <label class="agree" for="ct"><input type="checkbox" id="ct"><span>I have read and agree to the <a href="/terms.html" target="_blank" rel="noopener">Terms and Conditions &amp; User Agreement</a> and the <a href="/privacy.html" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
+ <label class="agree" for="ch"><input type="checkbox" id="ch"><span>I consent to SupleMix processing my health and body information, meals and meal photos, including by a third-party AI service. I can withdraw this by deleting my account.</span></label>
+ <p class="err" id="cerr" role="alert"></p><div class="row"><button class="btn ghost" id="cno">Log out</button><button class="btn" id="cyes">Accept</button></div>`,1);
+ $('cno').onclick=()=>{closeModal();no(new Error('declined'))};
+ $('cyes').onclick=async()=>{if(!$('ct').checked||!$('ch').checked){$('cerr').textContent='Please tick both boxes to continue.';return}
+  try{await api('/me/consent','POST',{accept_terms:true,consent_health:true});closeModal();ok()}catch(x){$('cerr').textContent=x.message}}})}
+async function exportData(){try{const d=await api('/me/export'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));a.download='supplemix-my-data.json';document.body.append(a);a.click();a.remove();toast('Your data was downloaded.')}catch(x){toast(x.message,1)}}
+function clearChat(inChat){modal(`<h2>Delete chat?</h2><p class="sub">This permanently deletes all your support messages, including AI and admin replies. This cannot be undone.</p><div class="row"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn danger" onclick="doClearChat(this)">Delete</button></div>`)}
+async function doClearChat(b){b.disabled=true;try{await api('/chat','DELETE');closeModal();paintChat([],'customer');toast('Chat deleted.')}catch(x){closeModal();toast(x.message,1)}}
+function askDelete(){modal(`<h2>Delete your account?</h2><p class="sub">This permanently deletes your profile, nutrition targets, meal logs, mixes, dispenser history and support chats. It cannot be undone. Tip: download your data first.</p><label class="f" for="dpw" style="margin-top:12px">Enter your password to confirm</label><input class="in" id="dpw" type="password" autocomplete="current-password" maxlength="72"><p class="err" id="derr" role="alert"></p><div class="row"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn danger" onclick="doDelete(this)">Delete forever</button></div>`);$('dpw').focus()}
+async function doDelete(b){const p=$('dpw').value;if(!p){$('derr').textContent='Enter your password.';return}b.disabled=true;$('derr').textContent='';
+ try{await api('/me/delete','POST',{password:p});closeModal();logout();toast('Your account and data were deleted.')}catch(x){$('derr').textContent=x.message;b.disabled=false}}
 /* ---- Support chat: customer <-> admin, AI answers when no admin is online ---- */
 function paintChat(ms,mine){const b=$('cmsgs');if(!b)return;const near=b.scrollHeight-b.scrollTop-b.clientHeight<80,first=!b.children.length,who={ai:'AI assistant',admin:'Admin',customer:'Customer'};
  b.innerHTML=ms.length?ms.map(m=>`<div class="msg ${m.sender===mine?'me':'them'}"><small>${who[m.sender]}, ${new Date(m.created_at+'Z').toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</small><p>${esc(m.body)}</p></div>`).join(''):'<p class="sub" style="padding:18px">No messages yet. Tell us what is wrong with your dispenser.</p>';
  if(near||first)b.scrollTop=b.scrollHeight}
 VIEWS.chat=async function(el){
- el.innerHTML=`<h1>Support</h1><p class="sub" id="cst">Checking who is online…</p><div class="card" style="padding:0;overflow:hidden"><div id="cmsgs" class="chat" aria-live="polite"></div><form class="cform" onsubmit="return sendChat(event)"><input class="in" id="cin" maxlength="1000" placeholder="Describe the dispenser problem" aria-label="Message" autocomplete="off" required><button class="btn" style="width:auto;padding:12px 22px;margin:0">Send</button></form></div>`;
+ el.innerHTML=`<h1>Support</h1><p class="sub" id="cst">Checking who is online…</p><div class="card" style="padding:0;overflow:hidden"><div id="cmsgs" class="chat" aria-live="polite"></div><form class="cform" onsubmit="return sendChat(event)"><input class="in" id="cin" maxlength="1000" placeholder="Describe the dispenser problem" aria-label="Message" autocomplete="off" required><button class="btn" style="width:auto;padding:12px 22px;margin:0">Send</button></form></div><button class="link" onclick="clearChat(1)">Delete chat history</button>`;
  const load=async()=>{const d=await api('/chat');if(!$('cst'))return;$('cst').textContent=d.admin_online?'An admin is online and will reply shortly.':'No admin is online right now. The AI assistant will help, and an admin will follow up later.';paintChat(d.messages,'customer')};
  await load();window.chatTimer=setInterval(()=>load().catch(()=>{}),4000)};
 async function sendChat(e){e.preventDefault();const f=e.target,i=$('cin'),t=i.value.trim(),b=f.querySelector('button');if(!t)return false;i.value='';b.disabled=true;
