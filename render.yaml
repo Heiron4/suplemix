@@ -14,3 +14,7 @@ services:
         generateValue: true
       - key: ADMIN_EMAIL
         sync: false
+      - key: BREVO_API_KEY     # email OTP sender (brevo.com, free)
+        sync: false
+      - key: MAIL_FROM         # the sender email you verified in Brevo
+        sync: false

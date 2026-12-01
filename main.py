@@ -3,14 +3,15 @@ Run:  pip install -r requirements.txt && uvicorn main:app --reload
 Open: http://localhost:8000
 Database: SQLite by default; set DATABASE_URL=postgresql+psycopg2://user:pw@192.168.1.2:5432/suplemix for PostgreSQL.
 """
-import os, math, time, datetime as dt
+import os, math, time, hmac, hashlib, secrets, datetime as dt
 import re, bcrypt, jwt
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from fastapi import Request
-from sqlalchemy import create_engine, String, Float, Date, ForeignKey, select
+from mailer import send_otp_email
+from sqlalchemy import create_engine, String, Float, Date, ForeignKey, select, delete, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 
 SECRET = os.getenv("SECRET_KEY", "change-me-in-production")
@@ -30,6 +31,7 @@ class User(Base):                      # tbl_user
     password: Mapped[str] = mapped_column(String(100))   # bcrypt hash is 60 chars, so the dictionary's Varchar(8) must grow
     email: Mapped[str] = mapped_column(String(500), unique=True)
     role: Mapped[str] = mapped_column(String(10), default="user")  # RBAC: user / admin
+    email_verified: Mapped[bool] = mapped_column(default=False)   # set True after the email OTP
     gender: Mapped[str | None] = mapped_column(String(6))
     weight: Mapped[float] = mapped_column(Float, default=0.0)
     height: Mapped[float] = mapped_column(Float, default=0.0)
@@ -148,14 +150,20 @@ def public(u: User) -> dict:
             "onboarded": u.birth_date is not None}
 
 @app.post("/api/auth/register", status_code=201)
-def register(d: Register, s: Session = Depends(db)):
-    if s.scalar(select(User).where((User.username == d.username) | (User.email == d.email.lower()))):
+def register(d: Register, req: Request, s: Session = Depends(db)):
+    reg_limit((req.headers.get("x-forwarded-for", "").split(",")[0].strip() or (req.client.host if req.client else "?")))
+    email = d.email.lower()
+    for old in s.scalars(select(User).where((User.username == d.username) | (User.email == email), User.email_verified == False)).all():  # noqa: E712
+        s.execute(delete(OTP).where(OTP.user_id == old.user_id)); s.delete(old)       # abandoned, never-verified sign-ups
+    s.commit()
+    if s.scalar(select(User).where((User.username == d.username) | (User.email == email))):
         raise HTTPException(409, "That username or email is already registered.")
-    u = User(username=d.username, email=d.email.lower(),
+    u = User(username=d.username, email=email, email_verified=False,
              password=bcrypt.hashpw(d.password.encode(), bcrypt.gensalt()).decode(),
-             role="admin" if d.email.lower() == ADMIN_EMAIL else "user")
+             role="admin" if email == ADMIN_EMAIL else "user")
     s.add(u); s.commit(); s.refresh(u)
-    return {"token": token_for(u), "user": public(u)}
+    issue_otp(s, u)
+    return {"verify": True, "email": email}
 
 FAILS: dict = {}                                  # brute-force protection: 5 misses = 5 min lock
 DUMMY = bcrypt.hashpw(b"x", bcrypt.gensalt()).decode()
@@ -171,6 +179,10 @@ def login(d: Login, req: Request, s: Session = Depends(db)):
         FAILS[key] = (0, time.time() + 300) if n + 1 >= 5 else (n + 1, 0)
         raise HTTPException(401, "Wrong username or password.")
     FAILS.pop(key, None)
+    if not u.email_verified:                         # correct password but email not confirmed yet: send a fresh code
+        try: issue_otp(s, u)
+        except HTTPException: pass
+        raise HTTPException(403, "EMAIL_NOT_VERIFIED:" + u.email)
     return {"token": token_for(u), "user": public(u)}
 
 @app.get("/api/me")
@@ -274,7 +286,64 @@ class DispenseLog(Base):
     message: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[dt.datetime] = mapped_column(default=lambda: dt.datetime.now(dt.timezone.utc).replace(tzinfo=None))
 
+# ---------- Email OTP ----------
+class OTP(Base):
+    __tablename__ = "otp_tbl"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("tbl_user.user_id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[dt.datetime]
+    created_at: Mapped[dt.datetime]
+    attempts: Mapped[int] = mapped_column(default=0)
+
+def migrate():                                        # existing accounts stay verified; only new sign-ups need the OTP
+    if "email_verified" not in [c["name"] for c in inspect(engine).get_columns("tbl_user")]:
+        with engine.begin() as c: c.execute(text("ALTER TABLE tbl_user ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT TRUE"))
+
+utcnow = lambda: dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+hashc = lambda uid, code: hmac.new(SECRET.encode(), f"{uid}:{code}".encode(), hashlib.sha256).hexdigest()   # codes are never stored in plain text
+REG: dict = {}
+
+def reg_limit(ip: str):
+    t = [x for x in REG.get(ip, []) if x > time.time() - 3600]
+    if len(t) >= 10: raise HTTPException(429, "Too many sign-ups from this network. Try again later.")
+    REG[ip] = t + [time.time()]
+
+def issue_otp(s: Session, u: User):
+    last = s.scalar(select(OTP).where(OTP.user_id == u.user_id).order_by(OTP.id.desc()))
+    if last and (utcnow() - last.created_at).total_seconds() < 60: raise HTTPException(429, "Please wait a minute before asking for another code.")
+    s.execute(delete(OTP).where(OTP.user_id == u.user_id))
+    code = f"{secrets.randbelow(10**6):06d}"
+    s.add(OTP(user_id=u.user_id, code_hash=hashc(u.user_id, code), expires_at=utcnow() + dt.timedelta(minutes=10), created_at=utcnow())); s.commit()
+    try: send_otp_email(u.email, u.username, code)
+    except Exception as e:
+        print("Email failed:", e); raise HTTPException(502, "We could not send the email. Please try again.")
+
+class Verify(BaseModel):
+    email: str
+    code: str = Field(pattern=r"^\d{6}$")
+
+class Resend(BaseModel):
+    email: str
+
+@app.post("/api/auth/verify")
+def verify(d: Verify, s: Session = Depends(db)):
+    u = s.scalar(select(User).where(User.email == d.email.lower()))
+    o = u and s.scalar(select(OTP).where(OTP.user_id == u.user_id).order_by(OTP.id.desc()))
+    if not o or o.expires_at < utcnow() or o.attempts >= 5: raise HTTPException(400, "That code is invalid or expired. Request a new one.")
+    if not hmac.compare_digest(o.code_hash, hashc(u.user_id, d.code)):
+        o.attempts += 1; s.commit(); raise HTTPException(400, f"Wrong code. {max(5 - o.attempts, 0)} tries left.")
+    u.email_verified = True; s.execute(delete(OTP).where(OTP.user_id == u.user_id)); s.commit()
+    return {"token": token_for(u), "user": public(u)}
+
+@app.post("/api/auth/resend")
+def resend(d: Resend, s: Session = Depends(db)):
+    u = s.scalar(select(User).where(User.email == d.email.lower()))
+    if u and not u.email_verified: issue_otp(s, u)
+    return {"ok": True}                                # same answer for unknown emails, so accounts cannot be guessed
+
 Base.metadata.create_all(engine)
+migrate()
 CAP = {"whey_level": 1000, "creatine_level": 300, "preworkout_level": 300}   # grams per container
 TIME = r"^([01]\d|2[0-3]):[0-5]\d$"
 mins = lambda t: int(t[:2]) * 60 + int(t[3:])
