@@ -80,6 +80,7 @@ class Mix(Base):                       # mix_tbl (scheduled supplement mixes)
     powder_scoops: Mapped[int] = mapped_column(default=0)             # what the ESP32 dispenses: scoops (max 6)
     capsules: Mapped[int] = mapped_column(default=0)                  # capsules (max 4)
     auto_dispense: Mapped[bool] = mapped_column(default=True)
+    dispensed: Mapped[bool] = mapped_column(default=False)             # already sent to the dispenser (automatic or manual)
 
 Base.metadata.create_all(engine)
 
@@ -418,6 +419,7 @@ def migrate2():                                       # units change: grams -> s
         with engine.begin() as c:
             c.execute(text("UPDATE mix_tbl SET powder_scoops = CASE WHEN whey_protein >= 60 THEN 6 ELSE CAST(ROUND(whey_protein / 10.0) AS INTEGER) END"))
             c.execute(text("UPDATE mix_tbl SET capsules = CASE WHEN creatine > 0 OR preworkout > 0 THEN 1 ELSE 0 END"))
+    addcol("mix_tbl", "dispensed", "BOOLEAN NOT NULL DEFAULT TRUE")      # old mixes count as done, so they do not fire now
     addcol("device_tbl", "last_seen", "TIMESTAMP"); addcol("device_tbl", "device_key", "VARCHAR(40)")
     addcol("dispense_log_tbl", "powder", "INTEGER NOT NULL DEFAULT 0"); addcol("dispense_log_tbl", "capsules", "INTEGER NOT NULL DEFAULT 0")
 
@@ -483,7 +485,7 @@ class MixIn(BaseModel):
     capsules: int = Field(ge=0, le=4)
     auto_dispense: bool = True
 
-MIX_KEYS = ("mix_id", "mix_name", "mix_date", "mix_time", "powder_scoops", "capsules", "auto_dispense")
+MIX_KEYS = ("mix_id", "mix_name", "mix_date", "mix_time", "powder_scoops", "capsules", "auto_dispense", "dispensed")
 
 @app.get("/api/mixes")
 def get_mixes(u: User = Depends(current_user), s: Session = Depends(db)):
@@ -549,7 +551,9 @@ def dispense(b: Dispense, u: User = Depends(current_user), s: Session = Depends(
             "Not enough powder or capsules left for this mix." if d.whey_level - m.powder_scoops / CAP["powder"] * 100 < 0 or d.creatine_level - m.capsules / CAP["capsule"] * 100 < 0 else None)
     s.add(DispenseLog(user_id=u.user_id, mix_name=m.mix_name, powder=m.powder_scoops, capsules=m.capsules,
                       status="failed" if fail else ("pending" if live else "success"), message=fail or ""))
-    if not fail and not live: consume(d, m.powder_scoops, m.capsules)      # simulator mode
+    if not fail:
+        m.dispensed = True                            # a manual "Mix now" also stops the automatic run of the same mix
+        if not live: consume(d, m.powder_scoops, m.capsules)      # simulator mode
     s.commit()
     if fail: raise HTTPException(409, fail)
     return {"ok": True, "queued": live}
@@ -560,9 +564,26 @@ def esp_device(key: str, s: Session) -> Device:
     if not d: raise HTTPException(401, "Unknown device key.")
     return d
 
+TZ_HOURS = float(os.getenv("TZ_HOURS", "8"))           # mix times are local time; Philippines = UTC+8
+
+def run_due(s: Session, d: Device):
+    """AUTOMATIC DISPENSING: each time the ESP32 polls, queue the automatic mixes whose time has come (up to 30 min late)."""
+    now = utcnow() + dt.timedelta(hours=TZ_HOURS)
+    due = s.scalars(select(Mix).where(Mix.user_id == d.user_id, Mix.auto_dispense == True, Mix.dispensed == False,       # noqa: E712
+                                      Mix.mix_date <= now.date()).order_by(Mix.mix_date, Mix.mix_time)).all()
+    for m in due:
+        when = dt.datetime.combine(m.mix_date, dt.time(int(m.mix_time[:2]), int(m.mix_time[3:])))
+        if when > now: continue
+        m.dispensed = True
+        fail = ("Missed: the device was offline at the scheduled time." if (now - when).total_seconds() > 1800 else
+                "Stock is below 10% for an ingredient in this mix." if (m.powder_scoops > 0 and d.whey_level < 10) or (m.capsules > 0 and d.creatine_level < 10) else None)
+        s.add(DispenseLog(user_id=d.user_id, mix_name=m.mix_name + " (auto)", powder=m.powder_scoops, capsules=m.capsules,
+                          status="failed" if fail else "pending", message=fail or ""))
+    s.commit()
+
 @app.get("/api/esp/poll")
 def esp_poll(x_device_key: str = Header(default=""), s: Session = Depends(db)):
-    d = esp_device(x_device_key, s); d.last_seen = utcnow(); s.commit(); expire(s, d.user_id)
+    d = esp_device(x_device_key, s); d.last_seen = utcnow(); s.commit(); expire(s, d.user_id); run_due(s, d)
     log = s.scalar(select(DispenseLog).where(DispenseLog.user_id == d.user_id, DispenseLog.status == "pending").order_by(DispenseLog.id))
     if log: log.status = "sent"; s.commit()
     return {"command": {"id": log.id, "powder": log.powder, "capsules": log.capsules} if log else None}
